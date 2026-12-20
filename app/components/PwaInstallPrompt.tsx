@@ -2,178 +2,208 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-const STORAGE_KEY = "badminton_pwa_prompt_dismissed";
+const SESSION_SKIP_KEY = "badminton_pwa_prompt_skipped";
 
-/** PWA(홈 화면 추가)로 실행 중인지 여부 */
+type InstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+};
+
 function isStandalone(): boolean {
   if (typeof window === "undefined") return false;
   const nav = window.navigator as { standalone?: boolean };
-  if (nav.standalone === true) return true; // iOS Safari
-  if (window.matchMedia("(display-mode: standalone)").matches) return true;
-  return false;
+  if (nav.standalone === true) return true;
+  return window.matchMedia("(display-mode: standalone)").matches;
 }
 
-/** iOS Safari 여부 (수동 "홈 화면에 추가" 안내용) */
 function isIos(): boolean {
   if (typeof window === "undefined") return false;
   return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 }
 
+function isAndroid(): boolean {
+  if (typeof window === "undefined") return false;
+  return /Android/i.test(navigator.userAgent);
+}
+
+function isInAppBrowser(): boolean {
+  if (typeof window === "undefined") return false;
+  return /KAKAOTALK|Instagram|FBAN|FBAV|Line\/|NAVER|DaumApps|everytimeApp|; wv\)/i.test(navigator.userAgent);
+}
+
+function isKakao(): boolean {
+  if (typeof window === "undefined") return false;
+  return /KAKAOTALK/i.test(navigator.userAgent);
+}
+
+function isIosSafari(): boolean {
+  if (!isIos() || isInAppBrowser()) return false;
+  return /Safari/i.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(navigator.userAgent);
+}
+
 export function PwaInstallPrompt() {
-  const [deferredPrompt, setDeferredPrompt] = useState<{ prompt: () => Promise<{ outcome: string }> } | null>(null);
-  const [showBanner, setShowBanner] = useState(false);
-  const [showIosModal, setShowIosModal] = useState(false);
-  const [showManualModal, setShowManualModal] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [deferredPrompt, setDeferredPrompt] = useState<InstallPromptEvent | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [pageUrl, setPageUrl] = useState("");
+  const [inApp, setInApp] = useState(false);
+  const [kakao, setKakao] = useState(false);
+  const [ios, setIos] = useState(false);
+  const [iosSafari, setIosSafari] = useState(false);
+  const [android, setAndroid] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (isStandalone()) return;
     try {
-      const dismissed = localStorage.getItem(STORAGE_KEY);
-      if (dismissed === "1") return;
+      if (sessionStorage.getItem(SESSION_SKIP_KEY) === "1") return;
     } catch {
       return;
     }
 
-    const handler = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as unknown as { prompt: () => Promise<{ outcome: string }> });
+    setInApp(isInAppBrowser());
+    setKakao(isKakao());
+    setPageUrl(window.location.href);
+    setIos(isIos());
+    setIosSafari(isIosSafari());
+    setAndroid(isAndroid());
+    setReady(true);
+    setOpen(true);
+
+    const onPrompt = (event: Event) => {
+      event.preventDefault();
+      setDeferredPrompt(event as InstallPromptEvent);
     };
-    window.addEventListener("beforeinstallprompt", handler);
-
-    // 약간 지연 후 배너 표시 (첫 화면 로딩 후)
-    const t = setTimeout(() => setShowBanner(true), 1500);
-
+    const onInstalled = () => {
+      setOpen(false);
+      setDeferredPrompt(null);
+    };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
     return () => {
-      window.removeEventListener("beforeinstallprompt", handler);
-      clearTimeout(t);
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
     };
   }, []);
 
-  const handleInstallClick = useCallback(async () => {
-    if (deferredPrompt) {
-      try {
-        await deferredPrompt.prompt();
-        setDeferredPrompt(null);
-        setShowBanner(false);
-        try {
-          localStorage.setItem(STORAGE_KEY, "1");
-        } catch {}
-      } catch {
-        setShowBanner(false);
-      }
-      return;
-    }
-    if (isIos()) {
-      setShowIosModal(true);
-    } else {
-      setShowManualModal(true);
-    }
-  }, [deferredPrompt]);
-
-  const handleDismiss = useCallback(() => {
-    setShowBanner(false);
+  const skip = useCallback(() => {
+    setOpen(false);
     try {
-      localStorage.setItem(STORAGE_KEY, "1");
+      sessionStorage.setItem(SESSION_SKIP_KEY, "1");
     } catch {}
   }, []);
 
-  const closeIosModal = useCallback(() => setShowIosModal(false), []);
-  const closeManualModal = useCallback(() => setShowManualModal(false), []);
+  const install = useCallback(async () => {
+    if (!deferredPrompt) return;
+    try {
+      await deferredPrompt.prompt();
+      const choice = await deferredPrompt.userChoice;
+      setDeferredPrompt(null);
+      if (choice.outcome === "accepted") setOpen(false);
+    } catch {
+      setDeferredPrompt(null);
+    }
+  }, [deferredPrompt]);
 
-  if (!showBanner && !showIosModal && !showManualModal) return null;
+  const copyLink = useCallback(async () => {
+    const url = window.location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      return;
+    } catch {}
+    try {
+      const area = document.createElement("textarea");
+      area.value = url;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.left = "-9999px";
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      document.body.removeChild(area);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }, []);
+
+  const openChrome = useCallback(() => {
+    const { host, pathname, search } = window.location;
+    window.location.href = `intent://${host}${pathname}${search}#Intent;scheme=https;package=com.android.chrome;end`;
+  }, []);
+
+  if (!ready || !open) return null;
 
   return (
-    <>
-      {showBanner && (
-        <div
-          className="fixed top-0 left-0 right-0 z-30 max-w-md mx-auto px-3 pt-1 pb-1 safe-area-pt"
-          role="region"
-          aria-label="앱 설치 안내"
-        >
-          <div className="flex items-center gap-2 rounded-3xl bg-[#0071e3] text-white shadow-[0_8px_24px_rgba(47,91,160,0.24)] px-3 py-1 text-base">
-            <span className="keep-line flex-1 min-w-0 font-medium">
-              홈 화면에 추가
-            </span>
-            <button
-              type="button"
-              onClick={handleInstallClick}
-              className="keep-line shrink-0 px-3 py-1 rounded-xl font-semibold bg-white text-[#0071e3] hover:bg-slate-100 transition-colors"
-            >
-              추가하기
-            </button>
-            <button
-              type="button"
-              onClick={handleDismiss}
-              className="icon-btn shrink-0 w-11 h-11 flex items-center justify-center rounded-full hover:bg-white/20 transition-colors text-xl"
-              aria-label="닫기"
-            >
-              ×
-            </button>
-          </div>
-        </div>
-      )}
+    <div className="fixed inset-0 z-[80] flex items-end justify-center bg-[#f3f6fb] px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] sm:items-center" role="dialog" aria-modal="true" aria-labelledby="pwa-install-title">
+      <div className="flex w-full max-w-sm flex-col items-center text-center">
+        <img src="/icon-192.png" alt="" width={96} height={96} className="block h-24 w-24 rounded-[1.6rem] object-contain shadow-[0_8px_24px_rgba(47,91,160,0.16)]" />
+        <h1 id="pwa-install-title" className="keep-line mt-5 text-3xl font-bold tracking-tight text-[#1d1d1f]">홈 화면에 넣기</h1>
+        <p className="mt-2 text-lg leading-snug text-slate-600">다음에 아이콘만 누르면 바로 들어갑니다.</p>
 
-      {showIosModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center p-4 bg-black/50 animate-fade-in"
-          aria-modal="true"
-          role="dialog"
-          aria-labelledby="pwa-ios-title"
-        >
-          <div className="w-full max-w-sm rounded-t-3xl bg-white shadow-[0_12px_32px_rgba(47,91,160,0.16)] p-2 pb-3 safe-area-pb animate-slide-up">
-            <h2 id="pwa-ios-title" className="text-base font-semibold text-slate-800 mb-0.5">
-              홈 화면에 추가
-            </h2>
-            <ol className="text-base text-slate-600 space-y-1 list-decimal list-inside mb-1">
-              <li>Safari 하단 <strong>공유</strong> 버튼(□↑)을 누르세요.</li>
-              <li>목록에서 <strong>「홈 화면에 추가」</strong>를 누르세요.</li>
-              <li>이름 확인 후 <strong>「추가」</strong>를 누르면 끝입니다.</li>
-            </ol>
-            <p className="text-base text-slate-500 mb-1">
-              Chrome이 아닌 <strong>Safari</strong>에서 열어야 이 메뉴가 보입니다.
+        {inApp ? (
+          <div className="mt-6 w-full space-y-3 text-left">
+            <p className="text-lg leading-snug text-[#1d1d1f]">
+              {kakao
+                ? ios
+                  ? "카톡 안에서는 홈 화면에 넣을 수 없습니다. 오른쪽 위 ··· 을 누르고 Safari로 열기를 고르세요."
+                  : "카톡 안에서는 홈 화면에 넣을 수 없습니다. Chrome으로 연 뒤 다시 추가하세요."
+                : "앱 안에서는 홈 화면에 넣을 수 없습니다. Chrome 또는 Safari로 열어 주세요."}
             </p>
+            {android ? (
+              <button
+                type="button"
+                onClick={openChrome}
+                className="keep-line w-full min-h-12 rounded-2xl bg-[#0071e3] py-3 text-lg font-semibold text-white"
+              >
+                Chrome으로 열기
+              </button>
+            ) : null}
             <button
               type="button"
-              onClick={closeIosModal}
-              className="w-full py-1 rounded-xl font-medium bg-[#0071e3] text-white"
+              onClick={copyLink}
+              className="keep-line w-full min-h-12 rounded-2xl border-2 border-[#0071e3] bg-white py-3 text-lg font-semibold text-[#0071e3]"
             >
-              확인
+              {copied ? "링크를 복사했습니다" : "링크 복사"}
             </button>
+            {pageUrl ? <p className="break-all text-base leading-snug text-slate-500">{pageUrl}</p> : null}
           </div>
-        </div>
-      )}
+        ) : iosSafari ? (
+          <ol className="mt-6 w-full list-decimal space-y-2 pl-6 text-left text-lg leading-snug text-[#1d1d1f]">
+            <li>아래 공유 버튼(□↑)을 누르세요.</li>
+            <li>홈 화면에 추가를 누르세요.</li>
+            <li>추가를 누르면 아이콘이 생깁니다.</li>
+          </ol>
+        ) : ios ? (
+          <p className="mt-6 text-lg leading-snug text-[#1d1d1f]">
+            아이폰은 Safari에서 열어야 홈 화면에 넣을 수 있습니다. 공유 버튼에서 홈 화면에 추가를 누르세요.
+          </p>
+        ) : deferredPrompt ? (
+          <button
+            type="button"
+            onClick={install}
+            className="keep-line mt-6 w-full min-h-12 rounded-2xl bg-[#0071e3] py-3 text-lg font-semibold text-white"
+          >
+            홈 화면에 추가
+          </button>
+        ) : (
+          <p className="mt-6 text-lg leading-snug text-[#1d1d1f]">
+            {android
+              ? "Chrome 메뉴(⋮)에서 앱 설치 또는 홈 화면에 추가를 누르세요."
+              : "브라우저 메뉴에서 앱 설치 또는 홈 화면에 추가를 누르세요."}
+          </p>
+        )}
 
-      {showManualModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center p-4 bg-black/50 animate-fade-in"
-          aria-modal="true"
-          role="dialog"
-          aria-labelledby="pwa-manual-title"
+        <button
+          type="button"
+          onClick={skip}
+          className="keep-line mt-4 min-h-12 w-full rounded-2xl py-3 text-lg font-medium text-slate-600"
         >
-          <div className="w-full max-w-sm rounded-t-3xl bg-white shadow-[0_12px_32px_rgba(47,91,160,0.16)] p-2 pb-3 safe-area-pb animate-slide-up">
-            <h2 id="pwa-manual-title" className="text-base font-semibold text-slate-800 mb-0.5">
-              앱으로 설치하기
-            </h2>
-            <p className="text-base text-slate-600 mb-1">
-              <strong>Chrome</strong>: 주소창 오른쪽의 <strong>⊕ 설치</strong> 아이콘을 누르거나, 메뉴(⋮) → <strong>앱 설치</strong> / <strong>홈 화면에 추가</strong>를 선택하세요.
-            </p>
-            <p className="text-base text-slate-600 mb-1">
-              <strong>Edge</strong>: 주소창 옆 <strong>⊕</strong> 또는 메뉴 → <strong>앱</strong> → 이 사이트를 앱으로 설치하세요.
-            </p>
-            <p className="text-base text-slate-500 mb-1">
-              HTTPS로 배포된 사이트에서만 설치 버튼이 보일 수 있습니다.
-            </p>
-            <button
-              type="button"
-              onClick={closeManualModal}
-              className="w-full py-1 rounded-xl font-medium bg-[#0071e3] text-white"
-            >
-              확인
-            </button>
-          </div>
-        </div>
-      )}
-    </>
+          나중에
+        </button>
+      </div>
+    </div>
   );
 }

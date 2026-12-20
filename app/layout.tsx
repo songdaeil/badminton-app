@@ -11,8 +11,16 @@ const notoSansKr = Noto_Sans_KR({
 });
 
 export const metadata: Metadata = {
-  title: "배드민턴 경기",
+  title: "배드민턴 경기이사",
   description: "복식 개인전 명단, 대진, 점수, 순위",
+  applicationName: "배드민턴",
+  icons: {
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
   // 홈 화면 추가 시 앱처럼 보이도록 (iOS)
   other: {
     "apple-mobile-web-app-capable": "yes",
