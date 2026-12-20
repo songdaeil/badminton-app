@@ -4,6 +4,9 @@ service cloud.firestore {
     function signedIn() {
       return request.auth != null;
     }
+    function isAdmin() {
+      return signedIn() && request.auth.uid == "oPS1nFsbqSWsYmHywBsrqqnofia2";
+    }
     function isOwner() {
       return signedIn() && resource.data.createdByUid == request.auth.uid;
     }
@@ -26,10 +29,10 @@ service cloud.firestore {
 
     match /sharedGames/{shareId} {
       allow get: if signedIn();
-      allow list: if signedIn() && (
+      allow list: if isAdmin() || (signedIn() && (
         resource.data.createdByUid == request.auth.uid
         || (hasParticipantList() && request.auth.uid in resource.data.participantUids)
-      );
+      ));
       allow create: if signedIn()
         && request.resource.data.createdByUid == request.auth.uid;
       allow update: if signedIn()
@@ -43,10 +46,22 @@ service cloud.firestore {
       allow delete: if isOwner();
     }
     match /users/{userId} {
-      allow read, write: if signedIn() && request.auth.uid == userId;
+      allow read: if (signedIn() && request.auth.uid == userId) || isAdmin();
+      allow write: if signedIn() && request.auth.uid == userId;
     }
     match /userGameLists/{userId} {
       allow read, write: if signedIn() && request.auth.uid == userId;
+    }
+    match /appStats/{day} {
+      allow read: if isAdmin();
+      allow create: if request.resource.data.keys().hasOnly(['visits', 'updatedAt'])
+        && request.resource.data.visits == 1;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['visits', 'updatedAt'])
+        && request.resource.data.visits == resource.data.visits + 1;
+      match /users/{uid} {
+        allow read: if isAdmin();
+        allow create, update: if signedIn() && request.auth.uid == uid;
+      }
     }
   }
 }

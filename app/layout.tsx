@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Noto_Sans_KR } from "next/font/google";
 import "./globals.css";
 import { PwaInstallPrompt } from "./components/PwaInstallPrompt";
+import { VisitLogger } from "./components/VisitLogger";
 
 const notoSansKr = Noto_Sans_KR({
   variable: "--font-sans-kr",
@@ -48,6 +49,7 @@ export default function RootLayout({
         className={`${notoSansKr.variable} ${notoSansKr.className} font-sans antialiased`}
       >
         <PwaInstallPrompt />
+        <VisitLogger />
         {children}
       </body>
     </html>

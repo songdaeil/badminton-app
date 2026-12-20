@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 
 const SESSION_SKIP_KEY = "badminton_pwa_prompt_skipped";
 
@@ -42,6 +43,7 @@ function isIosSafari(): boolean {
 }
 
 export function PwaInstallPrompt() {
+  const pathname = usePathname();
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<InstallPromptEvent | null>(null);
@@ -55,6 +57,10 @@ export function PwaInstallPrompt() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    if ((pathname ?? "").startsWith("/admin")) {
+      setOpen(false);
+      return;
+    }
     if (isStandalone()) return;
     try {
       if (sessionStorage.getItem(SESSION_SKIP_KEY) === "1") return;
@@ -85,7 +91,7 @@ export function PwaInstallPrompt() {
       window.removeEventListener("beforeinstallprompt", onPrompt);
       window.removeEventListener("appinstalled", onInstalled);
     };
-  }, []);
+  }, [pathname]);
 
   const skip = useCallback(() => {
     setOpen(false);
@@ -134,7 +140,7 @@ export function PwaInstallPrompt() {
     window.location.href = `intent://${host}${pathname}${search}#Intent;scheme=https;package=com.android.chrome;end`;
   }, []);
 
-  if (!ready || !open) return null;
+  if ((pathname ?? "").startsWith("/admin") || !ready || !open) return null;
 
   return (
     <div className="fixed inset-0 z-[80] flex items-end justify-center bg-[#f3f6fb] px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] sm:items-center" role="dialog" aria-modal="true" aria-labelledby="pwa-install-title">

@@ -44,6 +44,7 @@ import { FormatModeIcon } from "@/app/components/format-mode-icons";
 import { ShuttlecockIcon } from "@/app/components/shuttlecock-icon";
 import { WhistleIcon } from "@/app/components/whistle-icon";
 import { myWinRecordsByMode } from "@/lib/my-record";
+import { isAdminUid } from "@/lib/admin";
 import { CalendarDays, ChevronLeft, CircleHelp, ClipboardList, LayoutGrid, LogOut, Mail, Medal, Trophy, UserRound, Users } from "lucide-react";
 import { ProfileAvatar } from "@/app/components/ProfileAvatar";
 import { ScoreMatchCard } from "@/app/components/ScoreMatchCard";
@@ -3375,6 +3376,15 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 </a>
               </div>
             </div>
+
+            {loginGatePassed && isAdminUid(authUid) ? (
+              <a
+                href="/admin"
+                className="keep-line flex min-h-12 items-center justify-center rounded-2xl border border-[#d7e0ec] bg-white px-4 py-3 text-lg font-semibold text-[#0071e3]"
+              >
+                관리
+              </a>
+            ) : null}
 
             {loginGatePassed ? (
               <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
