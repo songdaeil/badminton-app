@@ -3,8 +3,25 @@
 import type { ReactNode } from "react";
 
 type IconProps = { size?: number; className?: string };
+type Fit = { x: number; y: number; w: number; h: number };
 
-function Svg({ size = 40, className, children }: IconProps & { children: ReactNode }) {
+function Svg({ size = 40, className, children, fit }: IconProps & { children: ReactNode; fit?: Fit }) {
+  let body = children;
+  if (fit) {
+    const inset = 0.9;
+    const target = 24 - inset * 2;
+    const scale = Math.min(target / fit.w, target / fit.h);
+    const cx = fit.x + fit.w / 2;
+    const cy = fit.y + fit.h / 2;
+    body = (
+      <g
+        transform={`translate(12 12) scale(${scale.toFixed(3)}) translate(${(-cx).toFixed(2)} ${(-cy).toFixed(2)})`}
+        strokeWidth={1.8 / scale}
+      >
+        {children}
+      </g>
+    );
+  }
   return (
     <svg
       width={size}
@@ -18,14 +35,14 @@ function Svg({ size = 40, className, children }: IconProps & { children: ReactNo
       className={className}
       aria-hidden
     >
-      {children}
+      {body}
     </svg>
   );
 }
 
 function IconIndividual(props: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg {...props} fit={{ x: 3.2, y: 3.2, w: 17.6, h: 17.6 }}>
       <circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none" />
       <circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none" />
       <circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none" />
@@ -40,7 +57,7 @@ function IconIndividual(props: IconProps) {
 
 function IconFixedPair(props: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg {...props} fit={{ x: 5.2, y: 5.2, w: 13.6, h: 13.4 }}>
       <circle cx="8" cy="8" r="2.4" />
       <circle cx="16" cy="8" r="2.4" />
       <path d="M8 10.4v2.2h8V10.4" />
@@ -52,7 +69,7 @@ function IconFixedPair(props: IconProps) {
 
 function IconAbMatch(props: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg {...props} fit={{ x: 4.2, y: 4.6, w: 15.2, h: 14.8 }}>
       <circle cx="8" cy="8" r="3" />
       <circle cx="16.5" cy="10" r="2" />
       <path d="M4.5 19c.4-3 2-4.6 3.5-4.6S11.1 16 11.5 19" />
@@ -63,7 +80,7 @@ function IconAbMatch(props: IconProps) {
 
 function IconFixedChallenge(props: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg {...props} fit={{ x: 4.2, y: 5.6, w: 15.6, h: 10.8 }}>
       <circle cx="6.5" cy="8" r="2" />
       <circle cx="10.5" cy="8" r="2" />
       <circle cx="13.5" cy="8" r="2" />
@@ -77,7 +94,7 @@ function IconFixedChallenge(props: IconProps) {
 
 function IconMatchChallenge(props: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg {...props} fit={{ x: 4.6, y: 4.6, w: 14.8, h: 14.8 }}>
       <circle cx="7" cy="7" r="2" />
       <circle cx="17" cy="7" r="2" />
       <path d="M9 8.5 12 12 15 8.5" />
@@ -90,7 +107,7 @@ function IconMatchChallenge(props: IconProps) {
 
 function IconKnockout(props: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg {...props} fit={{ x: 3.6, y: 5.6, w: 16.8, h: 12.8 }}>
       <path d="M4 6h5v4H4z" />
       <path d="M4 14h5v4H4z" />
       <path d="M9 8h4v8H9" />
@@ -102,7 +119,7 @@ function IconKnockout(props: IconProps) {
 
 function IconSinglesRr(props: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg {...props} fit={{ x: 7.6, y: 4.2, w: 12.4, h: 15.2 }}>
       <circle cx="12" cy="7" r="2.4" />
       <path d="M8 19c.5-3.4 2.2-5 4-5s3.5 1.6 4 5" />
       <path d="M18.5 8.5A7 7 0 0 1 18 16" />
@@ -113,7 +130,7 @@ function IconSinglesRr(props: IconProps) {
 
 function IconSinglesChallenge(props: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg {...props} fit={{ x: 4.6, y: 4.2, w: 16, h: 15.2 }}>
       <circle cx="9" cy="7" r="2.4" />
       <path d="M5 19c.5-3.4 2.2-5 4-5s3.5 1.6 4 5" />
       <path d="M15 12h5" />
@@ -124,7 +141,7 @@ function IconSinglesChallenge(props: IconProps) {
 
 function IconSinglesKnockout(props: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg {...props} fit={{ x: 3.5, y: 5, w: 16.7, h: 14 }}>
       <circle cx="5.5" cy="7" r="1.6" />
       <circle cx="5.5" cy="17" r="1.6" />
       <path d="M7.2 7h4v10h-4" />
@@ -136,7 +153,7 @@ function IconSinglesKnockout(props: IconProps) {
 
 function IconTeamPosition(props: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg {...props} fit={{ x: 3.9, y: 4.9, w: 16.2, h: 14.2 }}>
       <circle cx="6" cy="7" r="1.7" />
       <circle cx="6" cy="12" r="1.7" />
       <circle cx="6" cy="17" r="1.7" />
@@ -150,7 +167,7 @@ function IconTeamPosition(props: IconProps) {
 
 function IconTeamRotate(props: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg {...props} fit={{ x: 5.8, y: 5.8, w: 12.4, h: 12.2 }}>
       <circle cx="8" cy="8" r="1.8" />
       <circle cx="12" cy="8" r="1.8" />
       <circle cx="16" cy="8" r="1.8" />
@@ -163,7 +180,7 @@ function IconTeamRotate(props: IconProps) {
 
 function IconTeamFixed(props: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg {...props} fit={{ x: 3.9, y: 5.9, w: 16.2, h: 11.5 }}>
       <circle cx="6" cy="8" r="1.7" />
       <circle cx="10" cy="8" r="1.7" />
       <path d="M6 9.8v2h4V9.8" />
@@ -177,7 +194,7 @@ function IconTeamFixed(props: IconProps) {
 
 function IconTeamClassic(props: IconProps) {
   return (
-    <Svg {...props}>
+    <Svg {...props} fit={{ x: 3.1, y: 5.6, w: 17.8, h: 12.8 }}>
       <rect x="3.5" y="6" width="7" height="12" rx="1.2" />
       <rect x="13.5" y="6" width="7" height="12" rx="1.2" />
       <path d="M10.5 10h3M10.5 14h3" />

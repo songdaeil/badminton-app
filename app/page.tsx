@@ -11,8 +11,10 @@ import { deleteCurrentAccount } from "@/lib/account";
 import { addSharedGame, deleteSharedGame, getFirestorePayloadSize, getSharedGame, isSyncAvailable, mergeGameData, shouldSkipSharedGameUpload, subscribeSharedGame, unlinkUidFromSharedGame, uploadSharedGameIfNeeded, type SharedGameWriteResult } from "@/lib/sync";
 import {
   confirmPhoneCode,
+  confirmPhoneReauth,
   getCurrentPhoneUser,
   startPhoneAuth,
+  startPhoneReauth,
   signOutPhone,
 } from "@/lib/phone-auth";
 import { onAuthStateChanged, signOut as firebaseSignOut, type ConfirmationResult } from "firebase/auth";
@@ -39,7 +41,10 @@ import {
 import { LOGIN_GATE_KEY, NAV_ORDER, PRIMARY, PRIMARY_LIGHT, PENDING_SHARE_KEY, PROFILE_UPLOADED_KEY, CONTACT_EMAIL, HAD_PHONE_LOGIN_KEY } from "@/app/constants";
 import { CreateFormatCatalog } from "@/app/components/CreateFormatCatalog";
 import { FormatModeIcon } from "@/app/components/format-mode-icons";
-import { CalendarDays, ChevronLeft, CircleHelp, ClipboardList, LayoutGrid, LogOut, Mail, Medal, Phone, Trophy, UserRound, Users } from "lucide-react";
+import { ShuttlecockIcon } from "@/app/components/shuttlecock-icon";
+import { WhistleIcon } from "@/app/components/whistle-icon";
+import { myWinRecordsByMode } from "@/lib/my-record";
+import { CalendarDays, ChevronLeft, CircleHelp, ClipboardList, LayoutGrid, LogOut, Mail, Medal, Trophy, UserRound, Users } from "lucide-react";
 import { ProfileAvatar } from "@/app/components/ProfileAvatar";
 import { ScoreMatchCard } from "@/app/components/ScoreMatchCard";
 import { ProfileDecorateForm } from "@/app/components/ProfileDecorateForm";
@@ -247,6 +252,10 @@ export function GameView({ gameId }: { gameId: string | null }) {
   /** 경기 생성 전 확인 모달 (종료/진행 중인 경기 있을 때) */
   const [showRegenerateConfirm, setShowRegenerateConfirm] = useState(false);
   const [showWithdrawConfirm, setShowWithdrawConfirm] = useState(false);
+  const [withdrawStep, setWithdrawStep] = useState<"ask" | "sending" | "code" | "verifying">("ask");
+  const [withdrawCodeInput, setWithdrawCodeInput] = useState("");
+  const [withdrawError, setWithdrawError] = useState("");
+  const withdrawConfirmationRef = useRef<ConfirmationResult | null>(null);
   const [detailStep, setDetailStep] = useState<"people" | "draw" | "score" | "result">("people");
   const [finishedRosterOpen, setFinishedRosterOpen] = useState(false);
   const [joinLinkOpen, setJoinLinkOpen] = useState(false);
@@ -1711,11 +1720,16 @@ export function GameView({ gameId }: { gameId: string | null }) {
     return (
       <div className="h-dvh overflow-auto bg-[#f3f6fb] text-[#1d1d1f] flex flex-col items-center justify-center px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))]">
         <div className="w-full max-w-sm flex flex-col items-center gap-4">
-          <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[#0071e3] text-white">
-            <Phone size={30} strokeWidth={2.25} aria-hidden />
-          </div>
-          <div className="text-center space-y-1">
-            <h1 className="keep-line text-3xl font-bold text-[#1d1d1f] tracking-tight">{hadPhoneLogin ? "로그인" : "계정 만들기"}</h1>
+          <ShuttlecockIcon size={128} className="text-[#1d1d1f]" />
+          <div className="text-center space-y-2">
+            <p aria-label="배드민턴 경기이사" className="keep-line relative pt-10 text-5xl font-bold text-[#1d1d1f] tracking-tight">
+              <span className="relative inline-block">
+                <WhistleIcon className="pointer-events-none absolute bottom-[calc(100%+0.08em)] left-1/2 block h-[0.92em] w-auto max-w-none -translate-x-1/2" />
+                배
+              </span>
+              드민턴 경기이사
+            </p>
+            <h1 className="keep-line mt-8 text-3xl font-bold text-[#1d1d1f] tracking-tight">{hadPhoneLogin ? "로그인" : "계정 만들기"}</h1>
             <p className="text-lg text-slate-600 leading-snug">전화번호를 넣으세요.</p>
             <p className="text-lg text-slate-600 leading-snug">{hadPhoneLogin ? "인증문자를 받아 들어갑니다." : "처음이면 이름을 정합니다."}</p>
           </div>
@@ -1847,13 +1861,12 @@ export function GameView({ gameId }: { gameId: string | null }) {
             <p className="text-center pt-1">
               <a
                 href="/privacy.html"
-                target="_blank"
-                rel="noopener noreferrer"
                 className="text-base text-slate-500 underline hover:text-slate-700"
               >
                 개인정보 처리방침
               </a>
             </p>
+            <p className="text-center text-base text-slate-500">이 사이트는 reCAPTCHA로 보호됩니다.</p>
           </div>
         </div>
       </div>
@@ -1872,8 +1885,8 @@ export function GameView({ gameId }: { gameId: string | null }) {
     return (
       <div className="h-dvh overflow-auto bg-[#f3f6fb] text-[#1d1d1f] flex flex-col items-center justify-center px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))]">
         <div className="w-full max-w-sm flex flex-col items-center gap-4">
-          <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[#0071e3] text-white">
-            <UserRound size={30} strokeWidth={2.25} aria-hidden />
+          <div className="flex h-[4.5rem] w-[4.5rem] items-center justify-center rounded-3xl bg-[#0071e3] text-white">
+            <UserRound size={34} strokeWidth={2.25} aria-hidden />
           </div>
           <div className="text-center space-y-1">
             <h1 className="keep-line text-3xl font-bold text-[#1d1d1f] tracking-tight">나를 꾸미기</h1>
@@ -1913,8 +1926,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
             <p className="text-center pt-2">
               <a
                 href="/privacy.html"
-                target="_blank"
-                rel="noopener noreferrer"
                 className="text-base text-slate-500 underline hover:text-slate-700"
               >
                 개인정보 처리방침
@@ -1937,8 +1948,8 @@ export function GameView({ gameId }: { gameId: string | null }) {
       <header className="shrink-0 z-20 bg-white border-b border-[#d7e0ec] pt-[env(safe-area-inset-top)]">
         <div className="flex items-center justify-between gap-3 px-3 py-2">
           <h1 className="keep-line text-xl font-semibold tracking-tight text-[#1d1d1f] flex items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0071e3] text-white">
-              <LayoutGrid size={18} strokeWidth={2.25} aria-hidden />
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0071e3] text-white">
+              <LayoutGrid size={22} strokeWidth={2.25} aria-hidden />
             </span>
             배드민턴
           </h1>
@@ -1949,7 +1960,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
               className="icon-btn keep-line inline-flex items-center gap-1 min-h-11 px-3 rounded-xl bg-[#e8eef6] text-slate-700 hover:bg-[#dce6f2] text-base font-medium transition-colors"
               aria-label="도움말"
             >
-              <CircleHelp size={18} strokeWidth={2.25} aria-hidden />
+              <CircleHelp size={22} strokeWidth={2.25} aria-hidden />
               도움
             </button>
           )}
@@ -2015,63 +2026,189 @@ export function GameView({ gameId }: { gameId: string | null }) {
 
       {showWithdrawConfirm && (
         <>
-          <div className="fixed inset-0 z-30 bg-black/20" aria-hidden onClick={() => setShowWithdrawConfirm(false)} />
+          <div
+            className="fixed inset-0 z-30 bg-black/20"
+            aria-hidden
+            onClick={() => {
+              if (withdrawStep === "sending" || withdrawStep === "verifying") return;
+              setShowWithdrawConfirm(false);
+              setWithdrawStep("ask");
+              setWithdrawCodeInput("");
+              setWithdrawError("");
+              withdrawConfirmationRef.current = null;
+            }}
+          />
           <div
             className="fixed left-1/2 top-1/2 z-40 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-white p-2 shadow-[0_12px_32px_rgba(47,91,160,0.16)] border border-[#e8eef6]"
             onTouchStart={(e) => { overlayTouchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
             onTouchEnd={(e) => {
+              if (withdrawStep === "sending" || withdrawStep === "verifying") return;
               const dy = e.changedTouches[0].clientY - overlayTouchStartRef.current.y;
               const dx = e.changedTouches[0].clientX - overlayTouchStartRef.current.x;
-              if (dy > 50 && Math.abs(dy) > Math.abs(dx)) setShowWithdrawConfirm(false);
+              if (dy > 50 && Math.abs(dy) > Math.abs(dx)) {
+                setShowWithdrawConfirm(false);
+                setWithdrawStep("ask");
+                setWithdrawCodeInput("");
+                setWithdrawError("");
+                withdrawConfirmationRef.current = null;
+              }
             }}
           >
-            <p className="text-base text-slate-800 font-medium">계정을 탈퇴할까요?</p>
-            <p className="mt-0.5 text-base text-slate-500 leading-tight">
-              프로필, 경기 목록, 내가 만든 공유 경기가 삭제됩니다. 참여만 한 경기의 원본은 남습니다.
-            </p>
-            <div className="mt-1 flex gap-2">
-              <button
-                type="button"
-                onClick={() => setShowWithdrawConfirm(false)}
-                className="flex-1 py-1 rounded-xl text-base font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
-              >
-                취소
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const result = await deleteCurrentAccount();
-                  if (!result.ok) {
-                    setShareToast(result.message ?? "탈퇴에 실패했습니다.");
-                    setTimeout(() => setShareToast(null), 4000);
-                    setShowWithdrawConfirm(false);
-                    return;
-                  }
-                  for (const id of loadGameList()) {
-                    removeGameFromList(id);
-                  }
-                  saveGameList([]);
-                  refreshListDisplay();
-                  const cleared = { ...DEFAULT_MYINFO };
-                  setMyInfo(cleared);
-                  saveMyInfo(cleared);
-                  setHasUploadedProfileAfterLogin(false);
-                  setLoginGatePassed(false);
-                  setAuthUid(null);
-                  setPhoneStep("idle");
-                  setPhoneNumberInput("");
-                  setPhoneCodeInput("");
-                  setPhoneError("");
-                  phoneConfirmationResultRef.current = null;
-                  setShowWithdrawConfirm(false);
-                  setShareToast("계정을 탈퇴했습니다.");
-                  setTimeout(() => setShareToast(null), 3000);
-                }}
-                className="flex-1 py-1 rounded-xl text-base font-medium bg-red-600 text-white hover:bg-red-700 transition-colors"
-              >
-                탈퇴
-              </button>
-            </div>
+            {withdrawStep === "ask" || withdrawStep === "sending" ? (
+              <>
+                <p className="text-base text-slate-800 font-medium">계정을 탈퇴할까요?</p>
+                <p className="mt-0.5 text-base text-slate-500 leading-tight">
+                  프로필, 경기 목록, 내가 만든 공유 경기가 삭제됩니다. 참여만 한 경기의 원본은 남습니다. 확인하면 로그인한 전화번호로 인증번호를 다시 보냅니다.
+                </p>
+                {withdrawStep === "sending" ? (
+                  <p className="mt-2 text-center text-base text-slate-500 py-2">인증번호 보내는 중...</p>
+                ) : (
+                  <div className="mt-1 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowWithdrawConfirm(false);
+                        setWithdrawStep("ask");
+                        setWithdrawCodeInput("");
+                        setWithdrawError("");
+                        withdrawConfirmationRef.current = null;
+                      }}
+                      className="flex-1 py-1 rounded-xl text-base font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+                    >
+                      취소
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setWithdrawError("");
+                        setWithdrawStep("sending");
+                        try {
+                          await ensureFirebase();
+                          const result = await startPhoneReauth();
+                          withdrawConfirmationRef.current = result;
+                          setWithdrawCodeInput("");
+                          setWithdrawStep("code");
+                        } catch (e: unknown) {
+                          const code = e && typeof e === "object" && "code" in e ? (e as { code: string }).code : "";
+                          let msg = e instanceof Error ? e.message : "인증문자 전송에 실패했습니다.";
+                          if (code === "auth/too-many-requests") msg = "잠시 뒤에 다시 받아 주세요.";
+                          setWithdrawError(msg);
+                          setWithdrawStep("ask");
+                        }
+                      }}
+                      className="flex-1 py-1 rounded-xl text-base font-medium bg-red-600 text-white hover:bg-red-700 transition-colors"
+                    >
+                      인증번호 받기
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="text-base text-slate-800 font-medium">인증번호를 입력하세요</p>
+                <p className="mt-0.5 text-base text-slate-500 leading-tight">
+                  로그인한 전화번호로 보낸 인증번호가 맞으면 탈퇴합니다.
+                </p>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={withdrawCodeInput}
+                  onChange={(e) => {
+                    setWithdrawCodeInput(e.target.value.replace(/\D/g, "").slice(0, 6));
+                    setWithdrawError("");
+                  }}
+                  placeholder="인증번호 6자리"
+                  className="mt-2 w-full min-h-12 px-3 py-2 rounded-2xl border border-slate-200 bg-white text-lg font-numeric focus:outline-none focus:ring-2 focus:ring-[#0071e3]/25 focus:border-[#0071e3]"
+                  aria-label="탈퇴 인증번호"
+                  disabled={withdrawStep === "verifying"}
+                />
+                {withdrawStep === "verifying" ? (
+                  <p className="mt-2 text-center text-base text-slate-500 py-2">확인 중...</p>
+                ) : (
+                  <div className="mt-2 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowWithdrawConfirm(false);
+                        setWithdrawStep("ask");
+                        setWithdrawCodeInput("");
+                        setWithdrawError("");
+                        withdrawConfirmationRef.current = null;
+                      }}
+                      className="flex-1 py-1 rounded-xl text-base font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+                    >
+                      취소
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const code = withdrawCodeInput.trim();
+                        if (code.length !== 6) {
+                          setWithdrawError("인증번호 6자리를 입력해 주세요.");
+                          return;
+                        }
+                        const conf = withdrawConfirmationRef.current;
+                        if (!conf) {
+                          setWithdrawError("인증번호를 다시 받아 주세요.");
+                          setWithdrawStep("ask");
+                          return;
+                        }
+                        setWithdrawError("");
+                        setWithdrawStep("verifying");
+                        try {
+                          await confirmPhoneReauth(conf, code);
+                          const result = await deleteCurrentAccount();
+                          if (!result.ok) {
+                            setWithdrawError(result.message ?? "탈퇴에 실패했습니다.");
+                            setWithdrawStep("code");
+                            return;
+                          }
+                          for (const id of loadGameList()) {
+                            removeGameFromList(id);
+                          }
+                          saveGameList([]);
+                          refreshListDisplay();
+                          const cleared = { ...DEFAULT_MYINFO };
+                          setMyInfo(cleared);
+                          saveMyInfo(cleared);
+                          setHasUploadedProfileAfterLogin(false);
+                          setLoginGatePassed(false);
+                          setAuthUid(null);
+                          setPhoneStep("idle");
+                          setPhoneNumberInput("");
+                          setPhoneCodeInput("");
+                          setPhoneError("");
+                          phoneConfirmationResultRef.current = null;
+                          setShowWithdrawConfirm(false);
+                          setWithdrawStep("ask");
+                          setWithdrawCodeInput("");
+                          setWithdrawError("");
+                          withdrawConfirmationRef.current = null;
+                          setShareToast("계정을 탈퇴했습니다.");
+                          setTimeout(() => setShareToast(null), 3000);
+                        } catch (e: unknown) {
+                          const errCode = e && typeof e === "object" && "code" in e ? (e as { code: string }).code : "";
+                          let msg = e instanceof Error ? e.message : "인증에 실패했습니다.";
+                          if (errCode === "auth/invalid-verification-code") msg = "인증번호가 올바르지 않습니다.";
+                          if (errCode === "auth/code-expired") msg = "인증번호가 만료되었습니다. 다시 받아 주세요.";
+                          setWithdrawError(msg);
+                          setWithdrawStep("code");
+                        }
+                      }}
+                      className="flex-1 py-1 rounded-xl text-base font-medium bg-red-600 text-white hover:bg-red-700 transition-colors"
+                    >
+                      탈퇴
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+            {withdrawError && (
+              <p className="mt-2 text-base text-amber-600" role="alert">
+                {withdrawError}
+              </p>
+            )}
           </div>
         </>
       )}
@@ -2263,14 +2400,14 @@ export function GameView({ gameId }: { gameId: string | null }) {
                       style={{ touchAction: "pan-y" }}
                       className="w-full text-left px-3 py-3 pr-12 rounded-2xl bg-white border border-[#d7e0ec] hover:bg-[#f7faff] transition-all duration-200 btn-tap cursor-pointer card-app card-app-interactive"
                     >
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#e8f1ff] text-[#0071e3]">
-                          <FormatModeIcon modeId={mode?.id ?? data.gameMode ?? "individual"} size={28} />
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-[#e8f1ff] p-0.5 text-[#0071e3]">
+                          <FormatModeIcon modeId={mode?.id ?? data.gameMode ?? "individual"} className="h-full w-full" />
                         </span>
                         <div className="min-w-0 flex-1">
                           <p className="min-w-0 font-semibold text-slate-900 truncate text-lg leading-tight" title={titleLabel}>{titleLabel}</p>
                           <p className="mt-0.5 flex items-center gap-1 text-base text-slate-700">
-                            <CalendarDays size={15} strokeWidth={2.25} className="shrink-0" aria-hidden />
+                            <CalendarDays size={20} strokeWidth={2.25} className="shrink-0" aria-hidden />
                             <span className="truncate">{data.gameName?.trim() ? formatGameWhen(data) : (mode?.label ?? "경기")}</span>
                           </p>
                           <p className="mt-0.5">
@@ -2429,7 +2566,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
               }}
               className="keep-line inline-flex items-center gap-1 min-h-12 py-2 text-lg font-medium text-[#0071e3] hover:underline"
             >
-              <ChevronLeft size={20} strokeWidth={2.25} aria-hidden />
+              <ChevronLeft size={22} strokeWidth={2.25} aria-hidden />
               내 경기
             </button>
             <p className="min-w-0 flex-1 truncate text-right text-base font-semibold text-slate-800 pr-1">
@@ -2450,7 +2587,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                   onClick={() => setDetailStep(s.id)}
                   className={`keep-line flex-1 min-h-12 py-2 text-lg font-semibold rounded-xl btn-tap inline-flex items-center justify-center gap-1 ${active ? "text-white bg-[#0071e3]" : "text-slate-600"}`}
                 >
-                  <s.Icon size={18} strokeWidth={2.25} aria-hidden />
+                  <s.Icon size={22} strokeWidth={2.25} aria-hidden />
                   {s.label}
                 </button>
               );
@@ -3036,10 +3173,10 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 const medalStroke = rank === 1 ? "#C4890C" : rank === 2 ? "#64748B" : "#92400E";
                 return (
                   <li key={m.id} className={`flex items-center gap-2 px-3 py-2 min-h-0 leading-tight ${rowBg}`}>
-                    <span className="w-12 h-12 flex items-center justify-center flex-shrink-0">
+                    <span className="w-14 h-14 flex items-center justify-center flex-shrink-0">
                       {isTop3 ? (
                         <span className="relative inline-flex items-center justify-center" aria-label={`${rank}위`}>
-                          <svg width="40" height="44" viewBox="0 0 24 26" fill="none" xmlns="http://www.w3.org/2000/svg" className="drop-shadow-md">
+                          <svg width="46" height="50" viewBox="0 0 24 26" fill="none" xmlns="http://www.w3.org/2000/svg" className="drop-shadow-md">
                             <defs>
                               <linearGradient id={`medalGrad${rank}`} x1="0%" y1="0%" x2="100%" y2="100%">
                                 <stop offset="0%" stopColor={rank === 1 ? "#FFF4B8" : rank === 2 ? "#E8ECF1" : "#E8C89C"} />
@@ -3078,7 +3215,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                           </svg>
                         </span>
                       ) : (
-                        <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-slate-200 text-xl font-semibold text-slate-800" aria-label={`${rank}위`}>{rank}</span>
+                        <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-slate-200 text-xl font-semibold text-slate-800" aria-label={`${rank}위`}>{rank}</span>
                       )}
                     </span>
                     <ProfileAvatar
@@ -3152,7 +3289,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                   onClick={handleSignOut}
                   className="keep-line w-full min-h-12 px-4 py-2 border-t border-[#e8eef6] text-lg font-medium text-slate-700 btn-tap inline-flex items-center justify-center gap-2"
                 >
-                  <LogOut size={18} strokeWidth={2.25} aria-hidden />
+                  <LogOut size={22} strokeWidth={2.25} aria-hidden />
                   로그아웃
                 </button>
               </div>
@@ -3162,7 +3299,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
               <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
                 <div className="px-3 py-2 space-y-1">
                   <h3 className="keep-line text-lg font-semibold text-slate-900 flex items-center gap-2">
-                    <Users size={18} strokeWidth={2.25} className="text-[#0071e3]" aria-hidden />
+                    <Users size={22} strokeWidth={2.25} className="text-[#0071e3]" aria-hidden />
                     친구
                   </h3>
                   <FriendBook
@@ -3183,10 +3320,34 @@ export function GameView({ gameId }: { gameId: string | null }) {
             <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
               <div className="px-3 py-2">
                 <h3 className="keep-line text-lg font-semibold text-slate-900 flex items-center gap-2">
-                  <Trophy size={18} strokeWidth={2.25} className="text-[#0071e3]" aria-hidden />
+                  <Trophy size={22} strokeWidth={2.25} className="text-[#0071e3]" aria-hidden />
                   나의 전적
                 </h3>
-                <p className="text-slate-600 text-base leading-snug">각 경기의 결과 순위에서 확인합니다.</p>
+                {(() => {
+                  const records = myWinRecordsByMode(
+                    loadGameList().map((id) => loadGame(id)),
+                    myInfo.uid ?? getCurrentUserUid()
+                  );
+                  if (records.length === 0) {
+                    return <p className="mt-1 text-slate-600 text-base leading-snug">아직 끝난 경기가 없습니다.</p>;
+                  }
+                  return (
+                    <ul className="mt-2 divide-y divide-[#e8eef6]">
+                      {records.map((row) => (
+                        <li key={row.modeId} className="flex items-center gap-2 py-2">
+                          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#e8f1ff] p-0.5 text-[#0071e3]">
+                            <FormatModeIcon modeId={row.modeId} className="h-full w-full" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-lg font-semibold text-slate-900">{row.label}</span>
+                            <span className="block text-base text-slate-600">{row.wins}승 {row.losses}패 · {row.games}경기</span>
+                          </span>
+                          <span className="shrink-0 text-2xl font-semibold text-[#0071e3] font-numeric">{row.winRate}%</span>
+                        </li>
+                      ))}
+                    </ul>
+                  );
+                })()}
               </div>
             </div>
 
@@ -3206,7 +3367,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
             <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
               <div className="px-3 py-2 space-y-1">
                 <h3 className="keep-line text-lg font-semibold text-slate-900 flex items-center gap-2">
-                  <Mail size={18} strokeWidth={2.25} className="text-[#0071e3]" aria-hidden />
+                  <Mail size={22} strokeWidth={2.25} className="text-[#0071e3]" aria-hidden />
                   문의
                 </h3>
                 <a href={`mailto:${CONTACT_EMAIL}`} className="text-base text-[#0071e3] hover:underline break-all">
@@ -3219,13 +3380,19 @@ export function GameView({ gameId }: { gameId: string | null }) {
               <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
                 <div className="px-3 py-2 space-y-1">
                   <h3 className="keep-line text-lg font-semibold text-slate-900 flex items-center gap-2">
-                    <UserRound size={18} strokeWidth={2.25} className="text-[#0071e3]" aria-hidden />
+                    <UserRound size={22} strokeWidth={2.25} className="text-[#0071e3]" aria-hidden />
                     계정
                   </h3>
                   <p className="text-base text-slate-600 leading-snug">탈퇴하면 프로필, 경기 목록, 내가 만든 공유 경기가 삭제됩니다.</p>
                   <button
                     type="button"
-                    onClick={() => setShowWithdrawConfirm(true)}
+                    onClick={() => {
+                      setWithdrawStep("ask");
+                      setWithdrawCodeInput("");
+                      setWithdrawError("");
+                      withdrawConfirmationRef.current = null;
+                      setShowWithdrawConfirm(true);
+                    }}
                     className="w-full min-h-12 px-4 py-3 rounded-2xl text-lg font-medium bg-red-50 text-red-700 hover:bg-red-100 transition-colors btn-tap"
                   >
                     계정 탈퇴
@@ -3256,7 +3423,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
               className="keep-line flex items-center gap-1 px-2 py-1 rounded-xl text-base font-medium text-slate-700 hover:bg-slate-100 transition-colors btn-tap"
               aria-label="뒤로가기"
             >
-              <ChevronLeft size={18} strokeWidth={2.25} aria-hidden />
+              <ChevronLeft size={22} strokeWidth={2.25} aria-hidden />
               <span>뒤로</span>
             </button>
             <h2 className="keep-line text-lg font-semibold text-slate-800 flex-1 text-center pr-12">나를 꾸미기</h2>
@@ -3309,8 +3476,8 @@ export function GameView({ gameId }: { gameId: string | null }) {
           }}
           className={`flex flex-1 flex-col items-center gap-0.5 py-1 px-1 min-w-0 min-h-14 nav-tab btn-tap ${!isProfileComplete ? "opacity-60 text-[#9ca3af]" : ""} ${navView === "setting" ? "text-[#0071e3] font-semibold" : "text-[#6e6e73]"}`}
         >
-          <span className={`flex h-9 w-14 items-center justify-center rounded-2xl ${navView === "setting" ? "bg-[#e8f1ff]" : ""}`}>
-            <NavIconGameMode size={24} />
+          <span className={`flex h-10 w-14 items-center justify-center rounded-2xl ${navView === "setting" ? "bg-[#e8f1ff]" : ""}`}>
+            <NavIconGameMode size={28} />
           </span>
           <span className="keep-line text-[0.95rem] font-medium leading-none">경기 만들기</span>
         </button>
@@ -3331,8 +3498,8 @@ export function GameView({ gameId }: { gameId: string | null }) {
           }}
           className={`flex flex-1 flex-col items-center gap-0.5 py-1 px-1 min-w-0 min-h-14 nav-tab btn-tap ${!isProfileComplete ? "opacity-60 text-[#9ca3af]" : ""} ${navView === "record" ? "text-[#0071e3] font-semibold" : "text-[#6e6e73]"}`}
         >
-          <span className={`flex h-9 w-14 items-center justify-center rounded-2xl ${navView === "record" ? "bg-[#e8f1ff]" : ""}`}>
-            <NavIconGameList size={24} />
+          <span className={`flex h-10 w-14 items-center justify-center rounded-2xl ${navView === "record" ? "bg-[#e8f1ff]" : ""}`}>
+            <NavIconGameList size={28} />
           </span>
           <span className="keep-line text-[0.95rem] font-medium leading-none">내 경기</span>
         </button>
@@ -3346,8 +3513,8 @@ export function GameView({ gameId }: { gameId: string | null }) {
           }}
           className={`relative flex flex-1 flex-col items-center gap-0.5 py-1 px-1 min-w-0 min-h-14 nav-tab btn-tap ${navView === "myinfo" ? "text-[#0071e3] font-semibold" : "text-[#6e6e73]"}`}
         >
-          <span className={`flex h-9 w-14 items-center justify-center rounded-2xl ${navView === "myinfo" ? "bg-[#e8f1ff]" : ""}`}>
-            <NavIconMyInfo size={24} filled={isProfileComplete} />
+          <span className={`flex h-10 w-14 items-center justify-center rounded-2xl ${navView === "myinfo" ? "bg-[#e8f1ff]" : ""}`}>
+            <NavIconMyInfo size={28} filled={isProfileComplete} />
           </span>
           <span className="keep-line text-[0.95rem] font-medium leading-none">나</span>
         </button>

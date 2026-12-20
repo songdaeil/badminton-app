@@ -9,6 +9,7 @@
 import {
   ConfirmationResult,
   RecaptchaVerifier,
+  reauthenticateWithPhoneNumber,
   signInWithPhoneNumber,
   signOut as firebaseSignOut,
 } from "firebase/auth";
@@ -105,6 +106,24 @@ export async function confirmPhoneCode(confirmationResult: ConfirmationResult, c
   const result = await confirmationResult.confirm(code);
   const phoneNumber = result.user.phoneNumber ?? "";
   return { phoneNumber };
+}
+
+/** 로그인한 전화번호로 인증문자를 다시 보낸다. 탈퇴 전 본인 확인용. */
+export async function startPhoneReauth(): Promise<ConfirmationResult> {
+  const auth = getAuthInstance();
+  const user = auth?.currentUser;
+  if (!auth || !user?.phoneNumber) throw new Error("로그인이 필요합니다.");
+  const verifier = createFreshRecaptchaVerifier();
+  return reauthenticateWithPhoneNumber(user, user.phoneNumber, verifier);
+}
+
+/** 탈퇴 전 인증번호가 맞는지 확인한다. 계정이 바뀌면 실패로 본다. */
+export async function confirmPhoneReauth(confirmationResult: ConfirmationResult, code: string): Promise<void> {
+  const auth = getAuthInstance();
+  const beforeUid = auth?.currentUser?.uid;
+  if (!beforeUid) throw new Error("로그인이 필요합니다.");
+  const result = await confirmationResult.confirm(code);
+  if (result.user.uid !== beforeUid) throw new Error("로그인한 전화번호와 인증이 다릅니다.");
 }
 
 /**

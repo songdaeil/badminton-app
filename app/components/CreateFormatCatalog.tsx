@@ -26,13 +26,13 @@ export function CreateFormatCatalog({ disabled, onSelectGame }: Props) {
                 : "bg-[#f7faff] border border-[#e8eef6]"
             }`}
           >
-            <span className="flex items-center gap-3">
+            <span className="flex items-center gap-2">
               <span
-                className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl ${
+                className={`flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center rounded-2xl p-0.5 ${
                   ready ? "bg-[#e8f1ff] text-[#0071e3]" : "bg-slate-100 text-slate-400"
                 }`}
               >
-                <FormatModeIcon modeId={mode.id} size={40} />
+                <FormatModeIcon modeId={mode.id} className="h-full w-full" />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2">

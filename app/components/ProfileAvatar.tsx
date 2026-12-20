@@ -20,8 +20,8 @@ export function ProfileAvatar({
   linked?: boolean;
 }) {
   const label = (name ?? "").trim().slice(0, 1) || "나";
-  const badge = compact ? Math.max(14, Math.round(size * 0.34)) : Math.max(18, Math.round(size * 0.36));
-  const icon = Math.max(10, Math.round(badge * 0.62));
+  const badge = compact ? Math.max(16, Math.round(size * 0.38)) : Math.max(20, Math.round(size * 0.4));
+  const icon = Math.max(12, Math.round(badge * 0.64));
   const female = gender === "F";
   const shownGrade = grade ?? "D";
   const badgeColor = female ? "bg-[#e85d8e]" : "bg-[#2f7de1]";

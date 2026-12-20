@@ -312,3 +312,8 @@ textarea {
 .nav-tab:active {
   transform: scale(0.96);
 }
+
+/* 전화번호 로그인용 reCAPTCHA 표시가 하단 메뉴를 가리지 않게 숨김 */
+.grecaptcha-badge {
+  visibility: hidden;
+}

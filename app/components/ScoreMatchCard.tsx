@@ -116,11 +116,11 @@ export function ScoreMatchCard({
   return (
     <article className="overflow-hidden rounded-2xl border border-[#d7e0ec] bg-white">
       <div className="flex">
-        <div className={`flex w-7 shrink-0 flex-col items-center gap-1 py-2 text-white ${railClass}`}>
+        <div className={`flex w-8 shrink-0 flex-col items-center gap-1 py-2 text-white ${railClass}`}>
           <span className="text-base font-semibold leading-none">{index + 1}</span>
           {isDone ? (
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#22c55e]">
-              <Check size={13} strokeWidth={3} aria-hidden />
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#22c55e]">
+              <Check size={16} strokeWidth={3} aria-hidden />
             </span>
           ) : null}
         </div>
