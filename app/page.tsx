@@ -35,7 +35,9 @@ import {
 } from "@/lib/game-mode-utils";
 import { LOGIN_GATE_KEY, NAV_ORDER, PRIMARY, PRIMARY_LIGHT, PENDING_SHARE_KEY, PROFILE_UPLOADED_KEY, CONTACT_EMAIL } from "@/app/constants";
 import { CreateFormatCatalog } from "@/app/components/CreateFormatCatalog";
+import { CalendarDays, ChevronLeft, CircleHelp, ClipboardList, LayoutGrid, LogOut, Mail, Medal, Phone, Trophy, UserRound, Users } from "lucide-react";
 import { ProfileAvatar } from "@/app/components/ProfileAvatar";
+import { ScoreMatchCard } from "@/app/components/ScoreMatchCard";
 import { ProfileDecorateForm } from "@/app/components/ProfileDecorateForm";
 import { FriendBook } from "@/app/components/FriendBook";
 import { FriendPicker } from "@/app/components/FriendPicker";
@@ -163,6 +165,8 @@ export function GameView({ gameId }: { gameId: string | null }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
   const [scoreInputs, setScoreInputs] = useState<Record<string, { s1: string; s2: string }>>({});
+  const [editingScoreMatchId, setEditingScoreMatchId] = useState<string | null>(null);
+  const [historyMatchId, setHistoryMatchId] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
   /** 사용자 정의 경기 이름 (경기 목록 메인 표기) */
   const [gameName, setGameName] = useState<string>("");
@@ -1337,6 +1341,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
       setSelectedPlayingMatchIds((prev) => prev.filter((id) => id !== matchId));
       setPlayingUpdatedAt(now);
       setScoreInputs((prev) => ({ ...prev, [matchId]: { s1: String(s1), s2: String(s2) } }));
+      setEditingScoreMatchId(null);
 
       const membersToSave = hasSavedScore
         ? nextMembers
@@ -1636,11 +1641,15 @@ export function GameView({ gameId }: { gameId: string | null }) {
 
   if (!loginGatePassed) {
     return (
-      <div className="min-h-screen min-h-[100dvh] bg-[#f3f6fb] text-[#1d1d1f] flex flex-col items-center justify-center px-4 py-2">
-        <div className="w-full max-w-sm flex flex-col items-center gap-3">
+      <div className="h-dvh overflow-auto bg-[#f3f6fb] text-[#1d1d1f] flex flex-col items-center justify-center px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))]">
+        <div className="w-full max-w-sm flex flex-col items-center gap-4">
+          <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[#0071e3] text-white">
+            <Phone size={30} strokeWidth={2.25} aria-hidden />
+          </div>
           <div className="text-center space-y-1">
-            <h1 className="text-3xl font-bold text-[#1d1d1f] tracking-tight">계정 만들기</h1>
-            <p className="text-lg text-slate-600">전화번호를 넣고 인증문자를 받으세요. 처음이면 이어서 이름을 정합니다.</p>
+            <h1 className="keep-line text-3xl font-bold text-[#1d1d1f] tracking-tight">계정 만들기</h1>
+            <p className="text-lg text-slate-600 leading-snug">전화번호를 넣으세요.</p>
+            <p className="text-lg text-slate-600 leading-snug">처음이면 이름을 정합니다.</p>
           </div>
           <div className="w-full space-y-1">
             <div className="space-y-1">
@@ -1688,7 +1697,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                             setPhoneStep("idle");
                           }
                         }}
-                        className="w-full min-h-12 py-3 rounded-2xl text-lg font-semibold bg-slate-800 text-white hover:bg-slate-700 transition-colors btn-tap"
+                        className="keep-line w-full min-h-12 py-3 rounded-2xl text-lg font-semibold bg-slate-800 text-white hover:bg-slate-700 transition-colors btn-tap"
                       >
                         인증문자 보내기
                       </button>
@@ -1793,11 +1802,15 @@ export function GameView({ gameId }: { gameId: string | null }) {
 
   if (!isProfileComplete) {
     return (
-      <div className="min-h-screen min-h-[100dvh] bg-[#f3f6fb] text-[#1d1d1f] flex flex-col items-center justify-center px-4 py-2">
-        <div className="w-full max-w-sm flex flex-col items-center gap-3">
+      <div className="h-dvh overflow-auto bg-[#f3f6fb] text-[#1d1d1f] flex flex-col items-center justify-center px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))]">
+        <div className="w-full max-w-sm flex flex-col items-center gap-4">
+          <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[#0071e3] text-white">
+            <UserRound size={30} strokeWidth={2.25} aria-hidden />
+          </div>
           <div className="text-center space-y-1">
-            <h1 className="text-3xl font-bold text-[#1d1d1f] tracking-tight">나를 꾸미기</h1>
-            <p className="text-lg text-slate-600">이름만 있으면 시작할 수 있습니다. 사진과 클럽은 나중에 바꿔도 됩니다.</p>
+            <h1 className="keep-line text-3xl font-bold text-[#1d1d1f] tracking-tight">나를 꾸미기</h1>
+            <p className="text-lg text-slate-600 leading-snug">이름만 있으면 시작합니다.</p>
+            <p className="text-lg text-slate-600 leading-snug">사진과 클럽은 나중에 바꿔도 됩니다.</p>
           </div>
           <div className="w-full space-y-1">
             <ProfileDecorateForm
@@ -1846,38 +1859,32 @@ export function GameView({ gameId }: { gameId: string | null }) {
   }
 
   return (
-    <div className="h-[100dvh] overflow-hidden bg-[#f3f6fb] text-[#1d1d1f] max-w-md mx-auto flex flex-col">
+    <div className="app-shell h-dvh overflow-hidden bg-[var(--background)] text-[#1d1d1f] max-w-md mx-auto flex flex-col">
       {!isOnline && (
         <div className="bg-amber-500 text-white text-center text-base py-0.5 px-3" role="alert">
           오프라인입니다. 네트워크가 필요합니다.
         </div>
       )}
       {/* 헤더 - 흰 카드 + 아주 연한 파란 톤 */}
-      <header className="sticky top-0 z-20 bg-[#f7faff] border-b border-[#e8eef6] safe-area-pb">
-        <div className="flex items-center gap-3 px-3 py-1">
-          <h1 className="text-[1.25rem] font-semibold tracking-tight text-[#1d1d1f] flex items-center gap-1.5">
+      <header className="shrink-0 z-20 bg-white border-b border-[#d7e0ec] pt-[env(safe-area-inset-top)]">
+        <div className="flex items-center justify-between gap-3 px-3 py-2">
+          <h1 className="keep-line text-xl font-semibold tracking-tight text-[#1d1d1f] flex items-center gap-2">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0071e3] text-white">
+              <LayoutGrid size={18} strokeWidth={2.25} aria-hidden />
+            </span>
             배드민턴
-            {navView === "setting" && (
-              <button
-                type="button"
-                onClick={() => setShowGameModeHelp(true)}
-                className="min-h-12 px-3 rounded-full bg-[#e8eef6] text-slate-700 hover:bg-[#dce6f2] text-base font-medium transition-colors"
-                aria-label="도움말"
-              >
-                도움말
-              </button>
-            )}
-            {navView === "record" && (
-              <button
-                type="button"
-                onClick={() => setShowRecordHelp(true)}
-                className="min-h-12 px-3 rounded-full bg-[#e8eef6] text-slate-700 hover:bg-[#dce6f2] text-base font-medium transition-colors"
-                aria-label="도움말"
-              >
-                도움말
-              </button>
-            )}
           </h1>
+          {(navView === "setting" || navView === "record") && (
+            <button
+              type="button"
+              onClick={() => (navView === "setting" ? setShowGameModeHelp(true) : setShowRecordHelp(true))}
+              className="icon-btn keep-line inline-flex items-center gap-1 min-h-11 px-3 rounded-full bg-[#e8eef6] text-slate-700 hover:bg-[#dce6f2] text-base font-medium transition-colors"
+              aria-label="도움말"
+            >
+              <CircleHelp size={18} strokeWidth={2.25} aria-hidden />
+              도움
+            </button>
+          )}
         </div>
       </header>
 
@@ -2025,9 +2032,9 @@ export function GameView({ gameId }: { gameId: string | null }) {
                   setNavView("record");
                   setSelectedGameId(draftId);
                 }}
-                className="w-full mb-2 px-3 py-2 rounded-2xl bg-[#fff6e8] text-left text-base text-amber-900 btn-tap"
+                className="w-full mb-2 px-3 py-3 rounded-2xl bg-[#fff6e8] text-left text-base text-amber-900 btn-tap leading-snug"
               >
-                진행 중인 경기가 있습니다. 이어서 사람을 모으세요.
+                진행 중인 경기가 있습니다. 이어서 모으세요.
               </button>
             );
           })()}
@@ -2067,14 +2074,14 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 <button
                   type="button"
                   onClick={() => setNavView("setting")}
-                  className="w-full py-2 rounded-full text-lg font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed] transition-colors btn-tap"
+                  className="keep-line w-full py-2 rounded-full text-lg font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed] transition-colors btn-tap"
                 >
                   경기 만들기
                 </button>
                 <button
                   type="button"
                   onClick={() => setJoinLinkOpen((open) => !open)}
-                  className="w-full min-h-12 py-3 rounded-2xl text-lg font-semibold text-[#0071e3] bg-white border-2 border-[#0071e3] hover:bg-[#0071e3]/5 transition-colors btn-tap"
+                  className="keep-line w-full min-h-12 py-3 rounded-2xl text-lg font-semibold text-[#0071e3] bg-white border-2 border-[#0071e3] hover:bg-[#0071e3]/5 transition-colors btn-tap"
                 >
                   받은 링크로 들어가기
                 </button>
@@ -2110,7 +2117,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
               </div>
             ) : (
             <>
-            <div className="flex items-end justify-around border-b border-[#e8eef6] bg-white px-2 pt-1 mb-1">
+            <div className="mb-2 grid grid-cols-3 gap-1 rounded-2xl bg-white border border-[#d7e0ec] p-1">
               {([
                 { id: "all" as const, label: "전체" },
                 { id: "mine" as const, label: "내가 만든" },
@@ -2120,8 +2127,8 @@ export function GameView({ gameId }: { gameId: string | null }) {
                   key={tab.id}
                   type="button"
                   onClick={() => setListFilter(tab.id)}
-                  className={`min-w-[4.5rem] px-2 pb-1 text-base font-semibold btn-tap ${
-                    listFilter === tab.id ? "text-[#2f6bff] border-b-[3px] border-[#2f6bff]" : "text-slate-400 border-b-[3px] border-transparent"
+                  className={`keep-line min-h-11 rounded-xl px-1 text-base font-semibold btn-tap ${
+                    listFilter === tab.id ? "bg-[#0071e3] text-white" : "text-slate-600"
                   }`}
                 >
                   {tab.label}
@@ -2131,7 +2138,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
             {sortedIds.length === 0 && (
               <p className="px-2 py-2 text-center text-base text-slate-500">이 목록에 경기가 없습니다.</p>
             )}
-            <ul className="space-y-1">
+            <ul className="space-y-2">
               {sortedIds.map((id, index) => {
                 const data = loadGame(id);
                 const mode = data.gameMode ? GAME_MODES.find((m) => m.id === data.gameMode) : null;
@@ -2164,41 +2171,59 @@ export function GameView({ gameId }: { gameId: string | null }) {
                       onClick={() => { setListMenuOpenId(null); setSelectedGameId(id); }}
                       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setListMenuOpenId(null); setSelectedGameId(id); } }}
                       style={{ touchAction: "pan-y" }}
-                      className="w-full text-left px-4 py-3 pr-12 rounded-3xl bg-white border border-[#e8eef6] hover:bg-[#f7faff] transition-all duration-200 btn-tap cursor-pointer card-app card-app-interactive"
+                      className="w-full text-left px-3 py-3 pr-12 rounded-2xl bg-white border border-[#d7e0ec] hover:bg-[#f7faff] transition-all duration-200 btn-tap cursor-pointer card-app card-app-interactive"
                     >
-                      <p className="font-semibold text-slate-800 truncate text-xl leading-tight" title={titleLabel}>{titleLabel || modeLabel}</p>
-                      <p className="mt-1 text-lg text-slate-700 leading-snug">
-                        {(() => {
-                          const gs = data.gameSettings;
-                          const date = gs?.date?.trim();
-                          const time = gs?.time?.trim();
-                          const loc = gs?.location?.trim();
-                          const parts: string[] = [];
-                          if (date) {
-                            try {
-                              const [, m, d] = date.split("-");
-                              if (m && d) parts.push(`${parseInt(m, 10)}월 ${parseInt(d, 10)}일`);
-                            } catch {
-                              parts.push(date);
-                            }
-                          }
-                          if (time) parts.push(time);
-                          if (loc) parts.push(loc);
-                          return parts.length > 0 ? parts.join(" · ") : "날짜와 장소를 아직 안 정했습니다";
-                        })()}
-                      </p>
-                      <p className="mt-1 text-lg text-slate-700">
-                        {data.members.length}명 · {currentStage}
-                      </p>
-                      <p className="mt-1 text-base text-slate-500">
-                        {(() => {
-                          const uid = myInfo.uid ?? getCurrentUserUid();
-                          const madeByMe = Boolean(uid && data.createdByUid && uid === data.createdByUid);
-                          const onRoster = Boolean(uid && data.members.some((m) => m.linkedUid === uid));
-                          const relation = madeByMe ? "내가 만듦" : onRoster ? "참여 중" : "보기만";
-                          return `${relation} · 만든이 ${creatorDisplay}`;
-                        })()}
-                      </p>
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#e8f1ff] text-[#0071e3]">
+                          <Users size={20} strokeWidth={2.25} aria-hidden />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="min-w-0 font-semibold text-slate-900 truncate text-lg leading-tight" title={titleLabel || modeLabel}>{titleLabel || modeLabel}</p>
+                          <p className="mt-0.5 flex items-center gap-1 text-base text-slate-700">
+                            <CalendarDays size={15} strokeWidth={2.25} className="shrink-0" aria-hidden />
+                            <span className="truncate">
+                              {(() => {
+                                const gs = data.gameSettings;
+                                const date = gs?.date?.trim();
+                                const time = gs?.time?.trim();
+                                const loc = gs?.location?.trim();
+                                const parts: string[] = [];
+                                if (date) {
+                                  try {
+                                    const [, m, d] = date.split("-");
+                                    if (m && d) parts.push(`${parseInt(m, 10)}월 ${parseInt(d, 10)}일`);
+                                  } catch {
+                                    parts.push(date);
+                                  }
+                                }
+                                if (time) parts.push(time);
+                                if (loc) parts.push(loc);
+                                return parts.length > 0 ? parts.join(" · ") : "날짜 미정";
+                              })()}
+                            </span>
+                          </p>
+                          <p className="mt-0.5">
+                            <span className={`keep-line inline-flex rounded-full px-2 py-0.5 text-base font-semibold ${
+                              currentStage === "끝"
+                                ? "bg-slate-100 text-slate-700"
+                                : currentStage === "점수 적는 중"
+                                  ? "bg-green-50 text-green-700"
+                                  : currentStage === "사람 모으는 중"
+                                    ? "bg-[#e8f1ff] text-[#0071e3]"
+                                    : "bg-amber-50 text-amber-800"
+                            }`}>{currentStage}</span>
+                          </p>
+                          <p className="mt-0.5 truncate text-base text-slate-700">
+                            {(() => {
+                              const uid = myInfo.uid ?? getCurrentUserUid();
+                              const madeByMe = Boolean(uid && data.createdByUid && uid === data.createdByUid);
+                              const onRoster = Boolean(uid && data.members.some((m) => m.linkedUid === uid));
+                              const relation = madeByMe ? "내가 만듦" : onRoster ? "참여 중" : "보기만";
+                              return `${data.members.length}명 · ${relation}`;
+                            })()}
+                          </p>
+                        </div>
+                      </div>
                     </div>
                     {/* 카드별 ... 메뉴 (삭제·공유) */}
                     <div className="absolute top-1 right-1">
@@ -2297,9 +2322,11 @@ export function GameView({ gameId }: { gameId: string | null }) {
           }}
           onTouchStart={(e) => e.stopPropagation()}
         >
-        <div className="space-y-1 pb-2">
+        <div className="space-y-2 pb-2">
         {/* 선택한 경기: 경기 요약·명단·대진·현황·랭킹 */}
-          <div className="flex items-center justify-between gap-2 pb-0">
+          <div className="sticky top-0 z-10 pt-1 pb-1 bg-[var(--background)]">
+          <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden">
+          <div className="flex items-center justify-between gap-2 px-2 border-b border-[#d7e0ec]">
             <button
               type="button"
               onClick={async () => {
@@ -2371,16 +2398,20 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 }, 250);
               }}
               disabled={recordDetailClosing}
-              className="inline-flex items-center min-h-12 py-2 text-lg font-medium text-[#0071e3] hover:underline disabled:opacity-70 disabled:pointer-events-none"
+              className="keep-line inline-flex items-center gap-1 min-h-12 py-2 text-lg font-medium text-[#0071e3] hover:underline disabled:opacity-70 disabled:pointer-events-none"
             >
-              ← 내 경기로
+              <ChevronLeft size={20} strokeWidth={2.25} aria-hidden />
+              내 경기
             </button>
+            <p className="min-w-0 flex-1 truncate text-right text-base font-semibold text-slate-800 pr-1">
+              {gameName.trim() || gameMode.label}
+            </p>
           </div>
-          <div className="flex items-center justify-around rounded-3xl bg-white border border-[#e8eef6] px-1 py-1 mb-1">
+          <div className="flex items-center justify-around px-1 py-1">
             {([
-                  { id: "people" as const, label: "1 사람" },
-              { id: "score" as const, label: "2 점수" },
-              { id: "result" as const, label: "3 성적" },
+              { id: "people" as const, label: "사람", Icon: Users },
+              { id: "score" as const, label: "점수", Icon: ClipboardList },
+              { id: "result" as const, label: "성적", Icon: Medal },
             ]).map((s) => {
               const active = detailStep === s.id || (s.id === "score" && detailStep === "draw");
               return (
@@ -2388,22 +2419,46 @@ export function GameView({ gameId }: { gameId: string | null }) {
                   key={s.id}
                   type="button"
                   onClick={() => setDetailStep(s.id)}
-                  className={`flex-1 min-h-12 py-2 text-lg font-semibold rounded-2xl btn-tap ${active ? "text-[#0071e3] bg-[#0071e3]/10" : "text-slate-500"}`}
+                  className={`keep-line flex-1 min-h-12 py-2 text-lg font-semibold rounded-xl btn-tap inline-flex items-center justify-center gap-1 ${active ? "text-white bg-[#0071e3]" : "text-slate-600"}`}
                 >
+                  <s.Icon size={18} strokeWidth={2.25} aria-hidden />
                   {s.label}
                 </button>
               );
             })}
           </div>
+          </div>
+          </div>
 
           {detailStep === "people" && (
           <>
           {/* 경기 요약 카드 */}
-          <div className="rounded-3xl bg-white border border-[#e8eef6] overflow-hidden mt-1 card-app card-app-interactive">
+          <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden mt-1 card-app">
             <div className="px-4 py-3 border-b border-[#e8eef6] flex items-center justify-between gap-2">
-              <h3 className="text-xl font-semibold text-slate-800 leading-tight">경기 정보</h3>
-              {!isGameSummaryEditable && <span className="text-base text-slate-500">만든이만 고칠 수 있습니다</span>}
+              <h3 className="text-xl font-semibold text-slate-900 leading-tight">경기 정보</h3>
+              {!(matches.length > 0 && matches.every((m) => isRecordedScore(m))) && !isGameSummaryEditable && <span className="keep-line text-base text-slate-500">만든이만 수정</span>}
             </div>
+            {matches.length > 0 && matches.every((m) => isRecordedScore(m)) ? (
+            <div className="px-4 py-3 space-y-1">
+              <p className="text-lg font-semibold text-slate-900">{gameName.trim() || gameMode.label}</p>
+              <p className="text-base text-slate-700">
+                {(() => {
+                  const date = gameSettings.date?.trim();
+                  const time = gameSettings.time?.trim();
+                  const loc = gameSettings.location?.trim();
+                  const parts: string[] = [];
+                  if (date) {
+                    const [, m, d] = date.split("-");
+                    if (m && d) parts.push(`${parseInt(m, 10)}월 ${parseInt(d, 10)}일`);
+                  }
+                  if (time) parts.push(time);
+                  if (loc) parts.push(loc);
+                  return parts.length > 0 ? parts.join(" · ") : "날짜 미정";
+                })()}
+              </p>
+              <p className="text-base text-slate-700">{members.length}명 · 한 경기 {gameSettings.scoreLimit}점 · 끝</p>
+            </div>
+            ) : (
             <div className="px-4 py-3 space-y-3">
               <p className="text-base text-slate-600">
                 {gameMode.label} · 만든이 {loadGame(effectiveGameId ?? "").createdByName || myInfo.name || "-"}
@@ -2510,10 +2565,11 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 </div>
               </label>
             </div>
+            )}
           </div>
 
           {/* 경기 명단 카드 - 报名名单 스타일 */}
-          <div id="section-members" className="rounded-3xl bg-white border border-[#e8eef6] overflow-hidden mt-1 scroll-mt-1 card-app card-app-interactive">
+          <div id="section-members" className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden mt-1 scroll-mt-1 card-app">
             <div className="px-4 py-3 border-b border-[#e8eef6] flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-xl font-semibold text-slate-800">참가 명단</h3>
@@ -2535,9 +2591,15 @@ export function GameView({ gameId }: { gameId: string | null }) {
               {members.map((m, i) => (
                 <li key={m.id} className="flex items-center gap-3 px-4 py-3">
                   <span className="w-8 text-lg text-slate-500">{i + 1}</span>
+                  <ProfileAvatar
+                    url={Boolean((myInfo.uid ?? getCurrentUserUid()) && m.linkedUid && (myInfo.uid ?? getCurrentUserUid()) === m.linkedUid) ? myInfo.profileImageUrl : undefined}
+                    name={m.name}
+                    gender={m.gender}
+                    grade={m.grade}
+                    size={64}
+                  />
                   <div className="min-w-0 flex-1">
                     <p className="text-lg font-medium text-slate-800 truncate">{m.name}</p>
-                    <p className="text-base text-slate-500">{m.gender === "F" ? "여자" : "남자"} · {m.grade}급</p>
                   </div>
                   {!hasSavedScore && (isGameOwner || Boolean((myInfo.uid ?? getCurrentUserUid()) && m.linkedUid && (myInfo.uid ?? getCurrentUserUid()) === m.linkedUid)) ? (
                     <button
@@ -2776,7 +2838,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
           )}
 
           {detailStep === "score" && matches.length === 0 && (
-            <p className="text-lg text-slate-600 text-center px-2 py-3">아직 대진이 없습니다. 1 사람에서 사람을 모은 뒤 대진 만들기를 누르세요.</p>
+            <p className="text-lg text-slate-600 text-center px-2 py-3 leading-snug">아직 대진이 없습니다. 사람에서 사람을 모은 뒤 대진 만들기를 누르세요.</p>
           )}
           {(detailStep === "draw" || detailStep === "score") && matches.length > 0 && (
           <>
@@ -2789,9 +2851,9 @@ export function GameView({ gameId }: { gameId: string | null }) {
           {/* 매치 목록 - 1줄씩 */}
           <section id="section-matches" className="scroll-mt-1">
           {matches.length > 0 && (
-            <div className="rounded-3xl bg-white border border-[#e8eef6] overflow-hidden mt-1 card-app card-app-interactive">
-              <div className="px-2 py-0.5 border-b border-[#e8eef6]">
-                <h3 className="text-lg font-semibold text-slate-800">{detailStep === "score" ? "점수" : "대진표"}</h3>
+            <div className="mt-1 space-y-2">
+              <div className="rounded-2xl bg-white border border-[#d7e0ec] px-3 py-2 card-app">
+                <h3 className="text-lg font-semibold text-slate-900">{detailStep === "score" ? "점수" : "대진표"}</h3>
                 {detailStep === "score" && (() => {
                   const ids = new Set<string>();
                   matches.forEach((m) => {
@@ -2801,194 +2863,95 @@ export function GameView({ gameId }: { gameId: string | null }) {
                     ids.add(m.team2.players[1].id);
                   });
                   const memberCount = ids.size;
-                  const perPerson =
-                    memberCount > 0 ? Math.round((matches.length * 4) / memberCount) : 0;
-                  return (
-                    <p className="text-base text-slate-600 mt-1">
-                      {memberCount}명 · 모두 {matches.length}경기 · 한 사람 {perPerson}경기
-                    </p>
-                  );
-                })()}
-              </div>
-              {detailStep === "score" && (
-              <div className="px-2 py-1 border-b border-[#e8eef6]">
-                {/* 총 / 종료 / 진행 / 대기 테이블 */}
-                {(() => {
-                  const total = matches.length;
                   const completedCount = matches.filter((m) => isRecordedScore(m)).length;
                   const ongoingCount = playingMatches.length;
-                  const waitingCount = total - completedCount - ongoingCount;
-                  const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
+                  const waitingCount = matches.length - completedCount - ongoingCount;
                   return (
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded-2xl bg-slate-50 px-3 py-2">
-                        <p className="text-base text-slate-500">전체</p>
-                        <p className="text-xl font-semibold text-slate-800">{total}경기</p>
-                      </div>
-                      <div className="rounded-2xl bg-slate-50 px-3 py-2">
-                        <p className="text-base text-slate-500">끝난 경기</p>
-                        <p className="text-xl font-semibold text-slate-800">{completedCount}경기</p>
-                      </div>
-                      <div className="rounded-2xl bg-slate-50 px-3 py-2">
-                        <p className="text-base text-slate-500">지금 치는 중</p>
-                        <p className="text-xl font-semibold text-slate-800">{ongoingCount}경기</p>
-                      </div>
-                      <div className="rounded-2xl bg-slate-50 px-3 py-2">
-                        <p className="text-base text-slate-500">아직 안 친 경기</p>
-                        <p className="text-xl font-semibold text-slate-800">{waitingCount}경기</p>
-                      </div>
-                    </div>
+                    <>
+                      <p className="text-base text-slate-700 mt-1 leading-snug">
+                        {memberCount}명 · {matches.length}경기
+                      </p>
+                      <p className="text-base text-slate-700 leading-snug">
+                        끝 {completedCount} · 치는 중 {ongoingCount} · 남음 {waitingCount}
+                      </p>
+                    </>
                   );
                 })()}
-                {playingMatches.length > 0 && (
-                  <p className="text-base text-slate-600 mt-2">
+                {detailStep === "score" && playingMatches.length > 0 && (
+                  <p className="text-base text-slate-600 mt-1">
                     치는 중을 다시 누르면 표시가 풀립니다. 지금 칠 수 있는 경기 {playableMatches.length}개
                   </p>
                 )}
               </div>
-              )}
-              <div className="divide-y divide-slate-100">
+              <div className="space-y-2">
                 {matches.map((m, index) => {
                   const isDone = isRecordedScore(m);
-                  /** 진행 = 선택됐고 아직 미종료인 경기만 (종료된 경기는 항상 종료로 표시) */
                   const isCurrent = !isDone && playingMatchIdsSet.has(String(m.id));
-                  /** 가능 = playableMatchIdsSet과 동일 기준 (진행 표식 외 인원만으로 된 경기 = 가능) */
                   const isPlayable =
                     !isDone &&
                     !isCurrent &&
                     playableMatchIdsSet.has(String(m.id));
-                  /** 표식: 종료 → 진행 → 가능(바로 시작 가능) → 대기 */
                   const statusLabel = isDone ? "끝" : isCurrent ? "치는 중" : isPlayable ? "칠 수 있음" : "기다림";
-                  const statusColor = isDone
-                    ? "bg-slate-200 text-slate-600"
-                    : isCurrent
-                      ? "bg-amber-100 text-amber-700 border border-amber-200"
-                      : isPlayable
-                        ? "bg-green-500 text-white border border-green-600 font-semibold"
-                        : "bg-slate-100 text-slate-600";
                   const canSelect = detailStep === "score" && !isDone && canRecordScores;
                   const history = m.savedHistory && m.savedHistory.length > 0 ? m.savedHistory : (m.savedAt ? [{ at: m.savedAt, by: m.savedBy ?? "", savedByName: null }] : []);
                   const lastSaved = history.length > 0 ? history[history.length - 1] : null;
                   const savedByName = lastSaved?.savedByName ?? (lastSaved?.by ? members.find((p) => p.id === lastSaved.by)?.name : null);
                   const savedAtStr = lastSaved ? formatSavedAt(lastSaved.at) : "";
-                  const statusLine = isDone && (m.score1 ?? 0) === 0 && (m.score2 ?? 0) === 0
-                    ? "승패 미반영"
-                    : isDone && (m.score1 ?? 0) === (m.score2 ?? 0)
-                      ? "승패 미반영 (동점)"
-                      : isDone
-                        ? `승패 반영 (${(m.score1 ?? 0) > (m.score2 ?? 0) ? "왼쪽 승" : "오른쪽 승"})`
-                        : null;
-                  const hasInfoLine = (savedByName != null || savedAtStr) || statusLine != null;
                   return (
-                  <div
-                    key={m.id}
-                    className={`px-3 py-3 space-y-2 ${isCurrent ? "bg-amber-50/50" : isPlayable ? "bg-green-50/90" : "bg-white"}`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-lg font-semibold text-slate-800">{index + 1}번째 경기</p>
-                      <button
-                        type="button"
-                        onClick={() => canSelect && togglePlayingMatch(m.id)}
-                        title={canSelect ? (isCurrent ? "진행 해제" : "진행으로 선택") : undefined}
-                        className={`min-h-12 px-4 rounded-2xl text-lg font-medium ${statusColor} ${canSelect ? "cursor-pointer hover:opacity-80" : "cursor-default"}`}
-                      >
-                        {statusLabel}
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded-2xl bg-slate-50 px-3 py-2">
-                        <p className="text-base text-slate-500">왼쪽</p>
-                        {m.team1.players.map((p) => {
-                          const isHighlight = p.id === highlightMemberId;
-                          return (
-                            <button
-                              key={p.id}
-                              type="button"
-                              onClick={() => setHighlightMemberId((prev) => (prev === p.id ? null : p.id))}
-                              className={`block w-full text-left text-lg font-medium truncate rounded px-1 py-1 ${isHighlight ? "bg-amber-400 text-amber-900" : "text-slate-800"}`}
-                            >
-                              {p.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="rounded-2xl bg-slate-50 px-3 py-2">
-                        <p className="text-base text-slate-500">오른쪽</p>
-                        {m.team2.players.map((p) => {
-                          const isHighlight = p.id === highlightMemberId;
-                          return (
-                            <button
-                              key={p.id}
-                              type="button"
-                              onClick={() => setHighlightMemberId((prev) => (prev === p.id ? null : p.id))}
-                              className={`block w-full text-left text-lg font-medium truncate rounded px-1 py-1 ${isHighlight ? "bg-amber-400 text-amber-900" : "text-slate-800"}`}
-                            >
-                              {p.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    {detailStep === "score" ? (
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="number"
-                          min={0}
-                          max={scoreLimit}
-                          placeholder="0"
-                          value={scoreInputs[m.id]?.s1 ?? (m.score1 != null ? String(m.score1) : "")}
-                          onChange={(e) => {
-                            let v = e.target.value;
-                            const n = parseInt(v, 10);
-                            if (v !== "" && !Number.isNaN(n) && n > scoreLimit) v = String(scoreLimit);
-                            updateScoreInput(m.id, "s1", v);
-                          }}
-                          disabled={!canRecordScores}
-                          className="w-20 min-h-12 rounded-2xl border border-slate-200 bg-white text-slate-800 text-center text-xl font-semibold font-numeric focus:outline-none focus:ring-2 focus:ring-[#0071e3]/25 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none disabled:opacity-60"
-                          aria-label="왼쪽 점수"
-                        />
-                        <span className="text-slate-500 text-xl font-medium">:</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={scoreLimit}
-                          placeholder="0"
-                          value={scoreInputs[m.id]?.s2 ?? (m.score2 != null ? String(m.score2) : "")}
-                          onChange={(e) => {
-                            let v = e.target.value;
-                            const n = parseInt(v, 10);
-                            if (v !== "" && !Number.isNaN(n) && n > scoreLimit) v = String(scoreLimit);
-                            updateScoreInput(m.id, "s2", v);
-                          }}
-                          disabled={!canRecordScores}
-                          className="w-20 min-h-12 rounded-2xl border border-slate-200 bg-white text-slate-800 text-center text-xl font-semibold font-numeric focus:outline-none focus:ring-2 focus:ring-[#0071e3]/25 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none disabled:opacity-60"
-                          aria-label="오른쪽 점수"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => saveResult(m.id)}
-                          disabled={!canRecordScores}
-                          className="ml-auto min-h-12 px-4 rounded-2xl text-lg font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed] disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          저장
-                        </button>
-                      </div>
-                    ) : (
-                      <p className="text-lg font-numeric text-slate-700">
-                        {isDone ? `${m.score1 ?? 0} : ${m.score2 ?? 0}` : "아직 점수 없음"}
-                      </p>
-                    )}
-                    {detailStep === "score" && hasInfoLine && (
-                      <p className="text-base text-slate-500 leading-snug flex items-center gap-1.5 flex-wrap" title={lastSaved ? new Date(lastSaved.at).toLocaleString("ko-KR") : ""}>
-                        {(savedByName != null || savedAtStr) && (
-                          <span className="font-medium text-slate-600">{savedByName ?? "—"} {savedAtStr}</span>
-                        )}
-                        {statusLine != null && (
-                          <span className="text-amber-700 font-medium">{statusLine}</span>
-                        )}
-                      </p>
-                    )}
-                  </div>
+                    <ScoreMatchCard
+                      key={m.id}
+                      index={index}
+                      team1={m.team1.players}
+                      team2={m.team2.players}
+                      score1={m.score1}
+                      score2={m.score2}
+                      isDone={isDone}
+                      isCurrent={isCurrent}
+                      isPlayable={isPlayable}
+                      statusLabel={statusLabel}
+                      canSelect={canSelect}
+                      canRecordScores={canRecordScores}
+                      showScoreActions={detailStep === "score"}
+                      editing={editingScoreMatchId === m.id}
+                      input1={scoreInputs[m.id]?.s1 ?? (m.score1 != null ? String(m.score1) : "")}
+                      input2={scoreInputs[m.id]?.s2 ?? (m.score2 != null ? String(m.score2) : "")}
+                      scoreLimit={scoreLimit}
+                      highlightMemberId={highlightMemberId}
+                      myUid={myInfo.uid ?? getCurrentUserUid()}
+                      myPhotoUrl={myInfo.profileImageUrl}
+                      savedByName={savedByName ?? null}
+                      savedAtLabel={savedAtStr}
+                      history={history.map((item) => ({
+                        ...item,
+                        timeLabel: formatSavedAt(item.at),
+                      }))}
+                      historyOpen={historyMatchId === m.id}
+                      onTogglePlaying={() => togglePlayingMatch(m.id)}
+                      onToggleHighlight={(id) => setHighlightMemberId((prev) => (prev === id ? null : id))}
+                      onStartEdit={() => {
+                        setScoreInputs((prev) => ({
+                          ...prev,
+                          [m.id]: {
+                            s1: m.score1 != null ? String(m.score1) : "",
+                            s2: m.score2 != null ? String(m.score2) : "",
+                          },
+                        }));
+                        setEditingScoreMatchId(m.id);
+                      }}
+                      onCancelEdit={() => {
+                        setScoreInputs((prev) => ({
+                          ...prev,
+                          [m.id]: {
+                            s1: m.score1 != null ? String(m.score1) : "",
+                            s2: m.score2 != null ? String(m.score2) : "",
+                          },
+                        }));
+                        setEditingScoreMatchId(null);
+                      }}
+                      onChangeScore={(side, value) => updateScoreInput(m.id, side, value)}
+                      onSave={() => saveResult(m.id)}
+                      onToggleHistory={() => setHistoryMatchId((prev) => (prev === m.id ? null : m.id))}
+                    />
                   );
                 })}
               </div>
@@ -3005,9 +2968,9 @@ export function GameView({ gameId }: { gameId: string | null }) {
         <>
         {/* 경기 결과(랭킹) 카드 */}
         <section id="section-ranking" className="scroll-mt-1">
-          <div className="rounded-3xl bg-white border border-[#e8eef6] overflow-hidden card-app card-app-interactive">
-            <div className="px-2 py-0.5 border-b border-[#e8eef6]">
-              <h3 className="text-lg font-semibold text-slate-800">경기 결과</h3>
+          <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
+            <div className="px-3 py-2 border-b border-[#d7e0ec]">
+              <h3 className="text-lg font-semibold text-slate-900">경기 결과</h3>
               <p className="text-base text-slate-600 mt-1">이긴 횟수가 많은 사람이 위에 있습니다. 같으면 점수 차이, 그다음 급수로 정합니다.</p>
             </div>
             {matches.length === 0 ? (
@@ -3021,11 +2984,11 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 const medalColor = rank === 1 ? "#E5A00D" : rank === 2 ? "#94A3B8" : "#B45309";
                 const medalStroke = rank === 1 ? "#C4890C" : rank === 2 ? "#64748B" : "#92400E";
                 return (
-                  <li key={m.id} className={`flex items-center gap-2 px-2 py-0.5 min-h-0 leading-tight ${rowBg}`}>
-                    <span className="w-8 h-6 flex items-center justify-center flex-shrink-0">
+                  <li key={m.id} className={`flex items-center gap-2 px-3 py-2 min-h-0 leading-tight ${rowBg}`}>
+                    <span className="w-12 h-12 flex items-center justify-center flex-shrink-0">
                       {isTop3 ? (
                         <span className="relative inline-flex items-center justify-center" aria-label={`${rank}위`}>
-                          <svg width="24" height="26" viewBox="0 0 24 26" fill="none" xmlns="http://www.w3.org/2000/svg" className="drop-shadow-md">
+                          <svg width="40" height="44" viewBox="0 0 24 26" fill="none" xmlns="http://www.w3.org/2000/svg" className="drop-shadow-md">
                             <defs>
                               <linearGradient id={`medalGrad${rank}`} x1="0%" y1="0%" x2="100%" y2="100%">
                                 <stop offset="0%" stopColor={rank === 1 ? "#FFF4B8" : rank === 2 ? "#E8ECF1" : "#E8C89C"} />
@@ -3064,22 +3027,24 @@ export function GameView({ gameId }: { gameId: string | null }) {
                           </svg>
                         </span>
                       ) : (
-                        <span className="text-base font-medium text-slate-800">{rank}</span>
+                        <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-slate-200 text-xl font-semibold text-slate-800" aria-label={`${rank}위`}>{rank}</span>
                       )}
                     </span>
-                    <div className="flex-1 min-w-0 flex items-center gap-0 leading-tight">
-                      <span className="tracking-tighter inline-flex items-center gap-0 font-medium text-slate-800 text-base" style={{ letterSpacing: "-0.02em" }}>
-                        {m.name}
-                        <span className="ml-1 text-base text-slate-500">{m.gender === "F" ? "여자" : "남자"} · {m.grade}</span>
-                      </span>
-                    </div>
-                    <div className="text-right text-base text-slate-600 leading-tight">
-                      <span className="font-medium text-slate-700">{m.wins}번 이김</span>
-                      <span className="text-slate-400 mx-1">·</span>
-                      <span className="text-slate-600">{m.losses}번 짐</span>
-                      <span className="text-slate-500 ml-1.5">
+                    <ProfileAvatar
+                      url={Boolean((myInfo.uid ?? getCurrentUserUid()) && m.linkedUid && (myInfo.uid ?? getCurrentUserUid()) === m.linkedUid) ? myInfo.profileImageUrl : undefined}
+                      name={m.name}
+                      gender={m.gender}
+                      grade={m.grade}
+                      size={60}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="keep-line truncate text-lg font-medium text-slate-800">{m.name}</p>
+                      <p className="text-base text-slate-600 leading-snug">
+                        {m.wins}번 이김 · {m.losses}번 짐
+                      </p>
+                      <p className="keep-line text-base text-slate-600 leading-snug">
                         점수차 {m.pointDiff >= 0 ? "+" : ""}{m.pointDiff}
-                      </span>
+                      </p>
                     </div>
                   </li>
                 );
@@ -3097,54 +3062,46 @@ export function GameView({ gameId }: { gameId: string | null }) {
         </div>
         )}
         {navView === "myinfo" && (
-          <div key="myinfo" className="pt-1 space-y-1 animate-panel-enter">
+          <div key="myinfo" className="pt-1 space-y-2 animate-panel-enter">
             {!isProfileComplete && (
               <p className="text-lg text-slate-600 px-1">이름을 저장하면 경기를 이용할 수 있습니다.</p>
             )}
             {/* 로그인 상태: 전화번호 + 로그아웃 */}
-            {loginGatePassed ? (
-              <div className="rounded-3xl bg-white border border-[#e8eef6] overflow-hidden card-app card-app-interactive">
-                <div className="px-3 py-1 space-y-1">
-                  <p className="text-base text-slate-500">
-                    로그인: 전화번호 ({getCurrentPhoneUser()?.phoneNumber || myInfo.phoneNumber || ""})
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleSignOut}
-                    className="w-full min-h-12 px-4 py-3 rounded-2xl text-lg font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors btn-tap"
-                  >
-                    로그아웃
-                  </button>
-                </div>
-              </div>
-            ) : null}
-
-            {/* 인사 카드. 발견 메뉴·아바타 꾸미기는 없음 */}
             {loginGatePassed && (
-              <div className="rounded-3xl bg-white border border-[#e8eef6] overflow-hidden card-app card-app-interactive">
-                <div className="px-3 py-2 flex items-center gap-3">
-                  <ProfileAvatar url={myInfo.profileImageUrl} name={myInfo.name} size={64} />
+              <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
+                <div className="px-3 py-3 flex items-center gap-3">
+                  <ProfileAvatar url={myInfo.profileImageUrl} name={myInfo.name} gender={myInfo.gender} grade={myInfo.grade ?? "D"} size={80} />
                   <div className="min-w-0 flex-1">
-                    <p className="text-base text-slate-500">안녕하세요</p>
-                    <p className="text-lg font-semibold text-slate-800 truncate">{myInfo.name || "이름 없음"}</p>
-                    <p className="text-base text-slate-500 truncate">{myInfo.clubName?.trim() || "클럽 없음"} · {myInfo.gender === "F" ? "여자" : "남자"} · {myInfo.grade ?? "D"}</p>
+                    <p className="text-base text-slate-600">전화번호 로그인</p>
+                    <p className="text-lg font-semibold text-slate-900 truncate">{myInfo.name || "이름 없음"}</p>
+                    <p className="text-base text-slate-600 truncate">{myInfo.clubName?.trim() || "클럽 없음"}</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setProfileEditOpen(true)}
-                    className="shrink-0 min-h-12 px-4 py-2 rounded-2xl text-lg font-medium text-[#0071e3] bg-white border-2 border-[#0071e3] hover:bg-[#0071e3]/5 transition-colors btn-tap"
+                    className="keep-line shrink-0 min-h-12 px-3 py-2 rounded-xl text-lg font-medium text-[#0071e3] bg-white border-2 border-[#0071e3] hover:bg-[#0071e3]/5 transition-colors btn-tap"
                   >
                     꾸미기
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="keep-line w-full min-h-12 px-4 py-2 border-t border-[#e8eef6] text-lg font-medium text-slate-700 btn-tap inline-flex items-center justify-center gap-2"
+                >
+                  <LogOut size={18} strokeWidth={2.25} aria-hidden />
+                  로그아웃
+                </button>
               </div>
             )}
 
             {loginGatePassed && (
-              <div className="rounded-3xl bg-white border border-[#e8eef6] overflow-hidden card-app card-app-interactive">
+              <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
                 <div className="px-3 py-2 space-y-1">
-                  <h3 className="text-lg font-semibold text-slate-800">친구</h3>
-                  <p className="text-base text-slate-500">경기를 만들 때 여기서 모은 친구를 바로 넣습니다.</p>
+                  <h3 className="keep-line text-lg font-semibold text-slate-900 flex items-center gap-2">
+                    <Users size={18} strokeWidth={2.25} className="text-[#0071e3]" aria-hidden />
+                    친구
+                  </h3>
                   <FriendBook
                     friends={myInfo.friends ?? []}
                     recent={recentPeopleFromGames(myInfo.name.trim())}
@@ -3160,31 +3117,33 @@ export function GameView({ gameId }: { gameId: string | null }) {
               </div>
             )}
 
-            <div className="rounded-3xl bg-white border border-[#e8eef6] overflow-hidden card-app card-app-interactive">
-              <div className="px-2 py-1 space-y-1">
-                <div>
-                  <h3 className="text-lg font-semibold text-slate-700 mb-1.5">나의 전적</h3>
-                  <hr className="border-t border-slate-200 my-2" aria-hidden />
-                  <p className="text-slate-500 text-base py-0">각 경기의 결과 순위에서 확인합니다.</p>
-                </div>
+            <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
+              <div className="px-3 py-2">
+                <h3 className="keep-line text-lg font-semibold text-slate-900 flex items-center gap-2">
+                  <Trophy size={18} strokeWidth={2.25} className="text-[#0071e3]" aria-hidden />
+                  나의 전적
+                </h3>
+                <p className="text-slate-600 text-base leading-snug">각 경기의 결과 순위에서 확인합니다.</p>
               </div>
             </div>
 
-            <div className="rounded-3xl bg-white border border-[#e8eef6] overflow-hidden card-app card-app-interactive">
-              <div className="px-3 py-1 space-y-1">
-                <h3 className="text-lg font-semibold text-slate-800">사용법</h3>
-                <ul className="text-base text-slate-600 leading-tight list-disc pl-5 space-y-1">
-                  <li>전화번호로 계정을 만들고, 이름만 정하면 됩니다.</li>
-                  <li>나에서 친구를 모아 두면, 경기에서 바로 넣습니다.</li>
-                  <li>경기 만들기에서 큰 버튼 하나를 누르면 경기가 열리고, 나는 이미 들어가 있습니다.</li>
-                  <li>1 사람에서 친구를 모으고, 4명이 되면 대진을 만듭니다. 2 점수에서 점수를 적고, 3 성적에서 순위를 봅니다.</li>
-                </ul>
-              </div>
-            </div>
+            <details className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
+              <summary className="keep-line min-h-12 px-3 py-3 text-lg font-semibold text-slate-900 cursor-pointer">사용법</summary>
+              <ul className="px-3 pb-3 text-base text-slate-700 leading-snug list-disc pl-8 space-y-1">
+                <li>전화번호로 계정을 만들고, 이름만 정하면 됩니다.</li>
+                <li>나에서 친구를 모아 두면, 경기에서 바로 넣습니다.</li>
+                <li>경기 만들기에서 큰 버튼을 누르면 경기가 열립니다.</li>
+                <li>사람에서 친구를 모으고, 4명이 되면 대진을 만듭니다.</li>
+                <li>점수에서 점수를 적고, 성적에서 순위를 봅니다.</li>
+              </ul>
+            </details>
 
-            <div className="rounded-3xl bg-white border border-[#e8eef6] overflow-hidden card-app card-app-interactive">
-              <div className="px-3 py-1 space-y-1">
-                <h3 className="text-lg font-semibold text-slate-800">문의</h3>
+            <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
+              <div className="px-3 py-2 space-y-1">
+                <h3 className="keep-line text-lg font-semibold text-slate-900 flex items-center gap-2">
+                  <Mail size={18} strokeWidth={2.25} className="text-[#0071e3]" aria-hidden />
+                  문의
+                </h3>
                 <a href={`mailto:${CONTACT_EMAIL}`} className="text-base text-[#0071e3] hover:underline break-all">
                   {CONTACT_EMAIL}
                 </a>
@@ -3192,10 +3151,13 @@ export function GameView({ gameId }: { gameId: string | null }) {
             </div>
 
             {loginGatePassed ? (
-              <div className="rounded-3xl bg-white border border-[#e8eef6] overflow-hidden card-app card-app-interactive">
-                <div className="px-3 py-1 space-y-1">
-                  <h3 className="text-lg font-semibold text-slate-800">계정</h3>
-                  <p className="text-base text-slate-500">탈퇴하면 이 계정의 프로필, 경기 목록, 내가 만든 공유 경기가 삭제됩니다.</p>
+              <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
+                <div className="px-3 py-2 space-y-1">
+                  <h3 className="keep-line text-lg font-semibold text-slate-900 flex items-center gap-2">
+                    <UserRound size={18} strokeWidth={2.25} className="text-[#0071e3]" aria-hidden />
+                    계정
+                  </h3>
+                  <p className="text-base text-slate-600 leading-snug">탈퇴하면 프로필, 경기 목록, 내가 만든 공유 경기가 삭제됩니다.</p>
                   <button
                     type="button"
                     onClick={() => setShowWithdrawConfirm(true)}
@@ -3219,7 +3181,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
           aria-modal="true"
           onTouchStart={(e) => e.stopPropagation()}
         >
-          <header className="flex items-center gap-2 shrink-0 px-3 py-1 border-b border-[#e8eef6] bg-[#f7faff]">
+          <header className="flex items-center gap-2 shrink-0 px-3 py-2 border-b border-[#d7e0ec] bg-white pt-[max(0.5rem,env(safe-area-inset-top))]">
             <button
               type="button"
               onClick={() => {
@@ -3231,13 +3193,13 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 }, 250);
               }}
               disabled={profileEditClosing}
-              className="flex items-center gap-1 px-2 py-1 rounded-full text-base font-medium text-slate-700 hover:bg-slate-100 transition-colors btn-tap disabled:opacity-70 disabled:pointer-events-none"
+              className="keep-line flex items-center gap-1 px-2 py-1 rounded-full text-base font-medium text-slate-700 hover:bg-slate-100 transition-colors btn-tap disabled:opacity-70 disabled:pointer-events-none"
               aria-label="뒤로가기"
             >
-              <span aria-hidden>←</span>
-              <span>뒤로가기</span>
+              <ChevronLeft size={18} strokeWidth={2.25} aria-hidden />
+              <span>뒤로</span>
             </button>
-            <h2 className="text-lg font-semibold text-slate-800 flex-1 text-center pr-12">나를 꾸미기</h2>
+            <h2 className="keep-line text-lg font-semibold text-slate-800 flex-1 text-center pr-12">나를 꾸미기</h2>
           </header>
           <div className="flex-1 min-h-0 overflow-y-auto scrollbar-hide-y px-2.5 py-1 space-y-1" data-scrollbar-hide style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}>
             <ProfileDecorateForm
@@ -3270,7 +3232,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
       </main>
 
       {/* 하단 네비 - 흰 카드, 선택 칸은 아이콘·글만 파랑 */}
-      <nav className="shrink-0 bg-white border-t border-[#e8eef6] flex justify-around gap-0 px-2 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+      <nav className="shrink-0 bg-white border-t border-[#d7e0ec] flex justify-around gap-0 px-1 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]">
         <button
           type="button"
           onClick={() => {
@@ -3282,10 +3244,12 @@ export function GameView({ gameId }: { gameId: string | null }) {
             }
             setNavView("setting");
           }}
-          className={`flex flex-col items-center gap-0 py-1 px-3 min-w-0 min-h-14 nav-tab btn-tap ${!isProfileComplete ? "opacity-60 text-[#9ca3af]" : ""} ${navView === "setting" ? "text-[#2f6bff] font-semibold" : "text-[#6e6e73]"}`}
+          className={`flex flex-1 flex-col items-center gap-0.5 py-1 px-1 min-w-0 min-h-14 nav-tab btn-tap ${!isProfileComplete ? "opacity-60 text-[#9ca3af]" : ""} ${navView === "setting" ? "text-[#0071e3] font-semibold" : "text-[#6e6e73]"}`}
         >
-          <NavIconGameMode className="w-7 h-7 shrink-0" />
-          <span className="text-base font-medium leading-tight">경기 만들기</span>
+          <span className={`flex h-9 w-14 items-center justify-center rounded-2xl ${navView === "setting" ? "bg-[#e8f1ff]" : ""}`}>
+            <NavIconGameMode size={24} />
+          </span>
+          <span className="keep-line text-[0.95rem] font-medium leading-none">경기 만들기</span>
         </button>
         <button
           type="button"
@@ -3299,18 +3263,22 @@ export function GameView({ gameId }: { gameId: string | null }) {
             setNavView("record");
             setSelectedGameId(null);
           }}
-          className={`flex flex-col items-center gap-0 py-1 px-3 min-w-0 min-h-14 nav-tab btn-tap ${!isProfileComplete ? "opacity-60 text-[#9ca3af]" : ""} ${navView === "record" ? "text-[#2f6bff] font-semibold" : "text-[#6e6e73]"}`}
+          className={`flex flex-1 flex-col items-center gap-0.5 py-1 px-1 min-w-0 min-h-14 nav-tab btn-tap ${!isProfileComplete ? "opacity-60 text-[#9ca3af]" : ""} ${navView === "record" ? "text-[#0071e3] font-semibold" : "text-[#6e6e73]"}`}
         >
-          <NavIconGameList className="w-7 h-7 shrink-0" />
-          <span className="text-base font-medium leading-tight">내 경기</span>
+          <span className={`flex h-9 w-14 items-center justify-center rounded-2xl ${navView === "record" ? "bg-[#e8f1ff]" : ""}`}>
+            <NavIconGameList size={24} />
+          </span>
+          <span className="keep-line text-[0.95rem] font-medium leading-none">내 경기</span>
         </button>
         <button
           type="button"
           onClick={() => setNavView("myinfo")}
-          className={`relative flex flex-col items-center gap-0 py-1 px-3 min-w-0 min-h-14 nav-tab btn-tap ${navView === "myinfo" ? "text-[#2f6bff] font-semibold" : "text-[#6e6e73]"}`}
+          className={`relative flex flex-1 flex-col items-center gap-0.5 py-1 px-1 min-w-0 min-h-14 nav-tab btn-tap ${navView === "myinfo" ? "text-[#0071e3] font-semibold" : "text-[#6e6e73]"}`}
         >
-          <NavIconMyInfo className="w-7 h-7 shrink-0" filled={isProfileComplete} />
-          <span className="text-base font-medium leading-tight">나</span>
+          <span className={`flex h-9 w-14 items-center justify-center rounded-2xl ${navView === "myinfo" ? "bg-[#e8f1ff]" : ""}`}>
+            <NavIconMyInfo size={24} filled={isProfileComplete} />
+          </span>
+          <span className="keep-line text-[0.95rem] font-medium leading-none">나</span>
         </button>
       </nav>
 

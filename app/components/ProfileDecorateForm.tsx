@@ -28,7 +28,7 @@ export function ProfileDecorateForm({
           className="btn-tap"
           aria-label="사진 고르기"
         >
-          <ProfileAvatar url={info.profileImageUrl} name={info.name} size={80} />
+          <ProfileAvatar url={info.profileImageUrl} name={info.name} gender={info.gender} grade={info.grade ?? "D"} size={96} />
         </button>
         <div className="min-w-0">
           <p className="text-lg font-medium text-slate-800">사진</p>
@@ -77,7 +77,7 @@ export function ProfileDecorateForm({
               key={g.id}
               type="button"
               onClick={() => onChange({ ...info, gender: g.id })}
-              className={`flex-1 min-h-12 rounded-2xl text-lg font-medium btn-tap ${
+              className={`keep-line flex-1 min-h-12 rounded-2xl text-lg font-medium btn-tap ${
                 info.gender === g.id ? "bg-[#0071e3] text-white" : "bg-slate-100 text-slate-700"
               }`}
             >

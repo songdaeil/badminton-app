@@ -1,29 +1,32 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f3f6fb;
+  --background: #eef2f7;
   --foreground: #1d1d1f;
   --card: #ffffff;
-  --card-shadow: 0 8px 24px rgba(47, 91, 160, 0.08);
-  --card-shadow-hover: 0 12px 28px rgba(47, 91, 160, 0.12);
+  --card-shadow: 0 1px 2px rgba(28, 48, 84, 0.06);
+  --card-shadow-hover: 0 2px 8px rgba(28, 48, 84, 0.08);
   --primary: #0071e3;
   --primary-hover: #0077ed;
   --primary-foreground: #ffffff;
-  --border: #d5deea;
-  --border-light: #e8eef6;
-  --muted: #6e6e73;
+  --border: #cfd8e6;
+  --border-light: #d7e0ec;
+  --muted: #5c6570;
   --input-bg: #f7faff;
-  --header-bg: #f7faff;
-  --radius: 1.5rem;
-  --radius-sm: 1.25rem;
+  --header-bg: #ffffff;
+  --radius: 1.15rem;
+  --radius-sm: 0.9rem;
   --radius-pill: 9999px;
 }
 
-/* 어르신 가독성: 기준 글자 크기를 키움 (기존 12–16px → 16–22px) */
+/* 휴대폰에서도 본문이 읽히게 키우되, 넓은 화면에서 과도하게 커지지 않게 함 */
 html {
-  font-size: clamp(16px, 4.5vw, 22px);
+  font-size: clamp(16px, 4.2vw, 20px);
   min-height: 100vh;
   min-height: 100dvh;
+  word-break: keep-all;
+  line-break: strict;
+  overflow-wrap: break-word;
 }
 
 /* 본문 글자: html 기준(16–22px)과 맞춤. 작은 단계는 쓰지 않음 */
@@ -48,9 +51,11 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  margin: 0;
   min-height: 100vh;
   min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
   overscroll-behavior-y: contain;
   touch-action: pan-y;
   -webkit-tap-highlight-color: transparent;
@@ -76,7 +81,11 @@ head div {
   box-shadow: var(--card-shadow-hover);
 }
 .card-app-interactive:active {
-  transform: scale(0.99);
+  transform: scale(0.995);
+}
+
+.app-shell {
+  box-shadow: 0 0 0 1px rgba(28, 48, 84, 0.06);
 }
 
 /* 본문 스크롤 부드럽게 (앱 느낌) */
@@ -84,12 +93,16 @@ head div {
   scroll-behavior: smooth;
 }
 
-button,
-a,
+button:not(.icon-btn),
+a:not(.icon-btn),
 input,
 select,
 textarea {
   min-height: 2.75rem;
+}
+
+.keep-line {
+  white-space: nowrap;
 }
 
 /* 버튼 프라이머리 - 알약형 */

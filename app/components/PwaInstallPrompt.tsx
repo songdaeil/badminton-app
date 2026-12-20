@@ -92,20 +92,20 @@ export function PwaInstallPrompt() {
           aria-label="앱 설치 안내"
         >
           <div className="flex items-center gap-2 rounded-3xl bg-[#0071e3] text-white shadow-[0_8px_24px_rgba(47,91,160,0.24)] px-3 py-1 text-base">
-            <span className="flex-1 min-w-0 font-medium truncate">
-              앱처럼 쓰려면 홈 화면에 추가하세요
+            <span className="keep-line flex-1 min-w-0 font-medium">
+              홈 화면에 추가
             </span>
             <button
               type="button"
               onClick={handleInstallClick}
-              className="shrink-0 px-3 py-1 rounded-full font-semibold bg-white text-[#0071e3] hover:bg-slate-100 transition-colors"
+              className="keep-line shrink-0 px-3 py-1 rounded-full font-semibold bg-white text-[#0071e3] hover:bg-slate-100 transition-colors"
             >
               추가하기
             </button>
             <button
               type="button"
               onClick={handleDismiss}
-              className="shrink-0 w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/20 transition-colors text-base"
+              className="icon-btn shrink-0 w-11 h-11 flex items-center justify-center rounded-full hover:bg-white/20 transition-colors text-xl"
               aria-label="닫기"
             >
               ×
