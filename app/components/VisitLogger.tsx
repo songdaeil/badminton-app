@@ -1,26 +1,26 @@
 "use client";
 
 import { useEffect } from "react";
-import { onAuthStateChanged } from "firebase/auth";
 import { ensureFirebase, getAuthInstance } from "@/lib/firebase";
+import { isAdminUid } from "@/lib/admin";
 import { recordAppUsage, recordAppVisit } from "@/lib/visit-log";
 
 export function VisitLogger() {
   useEffect(() => {
     let cancelled = false;
-    let unsub: (() => void) | null = null;
-    recordAppVisit().catch(() => {});
-    ensureFirebase().then(() => {
+    ensureFirebase().then(async () => {
       if (cancelled) return;
       const auth = getAuthInstance();
-      if (!auth) return;
-      unsub = onAuthStateChanged(auth, (user) => {
-        if (user?.phoneNumber) recordAppUsage(user.uid).catch(() => {});
-      });
+      if (auth) await auth.authStateReady();
+      if (cancelled) return;
+      const user = auth?.currentUser;
+      const uid = user?.phoneNumber ? user.uid : null;
+      if (isAdminUid(uid)) return;
+      recordAppVisit().catch(() => {});
+      if (uid) recordAppUsage(uid).catch(() => {});
     });
     return () => {
       cancelled = true;
-      unsub?.();
     };
   }, []);
   return null;

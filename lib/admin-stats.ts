@@ -1,7 +1,8 @@
 "use client";
 
-import { collection, getCountFromServer, getDocs } from "firebase/firestore";
+import { collection, getDocs } from "firebase/firestore";
 import { ensureFirebase, getDb } from "@/lib/firebase";
+import { getAdminUid } from "@/lib/admin";
 import { gameStage } from "@/lib/game-flow";
 import type { GameData } from "@/lib/game-storage";
 import { seoulDayKey } from "@/lib/visit-log";
@@ -52,17 +53,21 @@ export async function loadAdminStats(): Promise<AdminStats> {
 
   const today = seoulDayKey();
   const weekKeys = weekDayKeys(today);
+  const adminUid = getAdminUid();
 
-  const [memberCount, gameSnap, daySnap, todayUserCount] = await Promise.all([
-    getCountFromServer(collection(db, "users")),
+  const [userSnap, gameSnap, daySnap, todayUserSnap] = await Promise.all([
+    getDocs(collection(db, "users")),
     getDocs(collection(db, "sharedGames")),
     getDocs(collection(db, "appStats")),
-    getCountFromServer(collection(db, "appStats", today, "users")),
+    getDocs(collection(db, "appStats", today, "users")),
   ]);
 
   let ongoingGames = 0;
   let finishedGames = 0;
+  let games = 0;
   for (const item of gameSnap.docs) {
+    if (item.data().createdByUid === adminUid) continue;
+    games += 1;
     const stage = gameStage(asGameData(item.data().gameData));
     if (stage === "끝") finishedGames += 1;
     else ongoingGames += 1;
@@ -75,12 +80,12 @@ export async function loadAdminStats(): Promise<AdminStats> {
   }
 
   return {
-    members: memberCount.data().count,
-    games: gameSnap.size,
+    members: userSnap.docs.filter((item) => item.id !== adminUid).length,
+    games,
     ongoingGames,
     finishedGames,
     todayVisits: visitsByDay.get(today) ?? 0,
     weekVisits: weekKeys.reduce((sum, day) => sum + (visitsByDay.get(day) ?? 0), 0),
-    todayUsers: todayUserCount.data().count,
+    todayUsers: todayUserSnap.docs.filter((item) => item.id !== adminUid).length,
   };
 }

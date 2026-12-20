@@ -106,7 +106,7 @@ export default function AdminPage() {
             ))}
           </div>
         ) : null}
-        <p className="mt-3 text-base leading-snug text-slate-500">접속과 사용은 이 기능을 넣은 뒤부터 쌓입니다.</p>
+        <p className="mt-3 text-base leading-snug text-slate-500">접속과 사용은 이 기능을 넣은 뒤부터 쌓입니다. 관리자 기록은 빠집니다.</p>
       </div>
     </div>
   );
