@@ -1,5 +1,8 @@
+const FALLBACK_ADMIN_UID = "oPS1nFsbqSWsYmHywBsrqqnofia2";
+
 export function getAdminUid(): string {
-  return (process.env.NEXT_PUBLIC_ADMIN_UID ?? "").trim();
+  const fromEnv = (process.env.NEXT_PUBLIC_ADMIN_UID ?? "").trim();
+  return fromEnv || FALLBACK_ADMIN_UID;
 }
 
 export function isAdminUid(uid: string | null | undefined): boolean {
