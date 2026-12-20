@@ -13,7 +13,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "배드민턴 경기",
     short_name: "배드민턴",
-    description: "개인전 기반 매칭 및 오늘의 랭킹",
+    description: "복식 개인전 명단, 대진, 점수, 순위",
     start_url: "/",
     display: "standalone",
     background_color: "#f5f5f7",

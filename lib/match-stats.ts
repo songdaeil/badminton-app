@@ -9,15 +9,20 @@ export function gameHasRecordedScore(matches?: Match[] | null): boolean {
   return (matches ?? []).some(isRecordedScore);
 }
 
-/** 명단에만 있고 대진에 없는 사람이 있으면 true. 만든이가 대진을 다시 만들어야 함. */
+/** 명단과 대진 인원이 다르면 true. 추가·삭제 모두 만든이가 대진을 다시 만들어야 함. */
 export function rosterOutOfSyncWithDraw(members: Member[], matches: Match[]): boolean {
   if (matches.length === 0) return false;
   const inDraw = new Set<string>();
   for (const match of matches) {
-    for (const p of match.team1.players) inDraw.add(p.id);
-    for (const p of match.team2.players) inDraw.add(p.id);
+    for (const p of match.team1.players) if (p?.id) inDraw.add(p.id);
+    for (const p of match.team2.players) if (p?.id) inDraw.add(p.id);
   }
-  return members.some((m) => !inDraw.has(m.id));
+  const inRoster = new Set(members.map((m) => m.id));
+  if (members.some((m) => !inDraw.has(m.id))) return true;
+  for (const id of inDraw) {
+    if (!inRoster.has(id)) return true;
+  }
+  return false;
 }
 
 /** 대진에 실제로 들어 있는 사람 수. 목록 인원 표시는 명단이 아니라 이 값을 쓴다. */

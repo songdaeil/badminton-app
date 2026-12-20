@@ -2,6 +2,14 @@
 export type Grade = "A" | "B" | "C" | "D";
 export type Gender = "M" | "F";
 
+/** 내가 모아 둔 친구. 경기를 만들 때 명단에 바로 넣는다. */
+export interface FriendPerson {
+  id: string;
+  name: string;
+  gender: Gender;
+  grade: Grade;
+}
+
 export interface Member {
   id: string;
   name: string;
@@ -32,6 +40,10 @@ export interface GameMode {
   defaultScoreLimit?: number;
   /** 해당 방식에서 선택 가능한 한 경기당 점수 옵션. 없으면 [15, 21, 30] */
   scoreLimitOptions?: number[];
+  /** 카드에 보이는 한 줄 설명 */
+  summary?: string;
+  /** 지금 경기를 만들 수 있으면 true */
+  ready?: boolean;
 }
 
 /** 저장/수정 이력 한 건: 시점과 저장자(로그인한 사람 이름) */

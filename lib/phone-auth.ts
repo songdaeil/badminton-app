@@ -33,16 +33,27 @@ export function normalizePhoneNumber(input: string): string {
 export const PHONE_RECAPTCHA_CONTAINER_ID = "phone-recaptcha-container";
 
 let recaptchaVerifier: RecaptchaVerifier | null = null;
-let lastContainerElement: HTMLElement | null = null;
+
+type RecaptchaWidget = { reset: (widgetId?: number) => void };
+
+/** reCAPTCHA 위젯이 닫힌 뒤 내부 정리가 끝나기 전에 reset/제거하면 element.style 접근에서 null 오류가 난다. */
+function resetRecaptchaWidget(verifier: RecaptchaVerifier | null): void {
+  if (!verifier) return;
+  try {
+    const recaptcha = (verifier as unknown as { recaptcha?: RecaptchaWidget | null }).recaptcha;
+    recaptcha?.reset();
+  } catch {
+    // ignore
+  }
+}
 
 /**
  * 매번 새 컨테이너에 reCAPTCHA를 그려 "already been rendered in this element" 방지.
- * 이전 컨테이너는 지연 제거해 reCAPTCHA 내부가 element.style 접근하는 동안 제거되지 않도록 함.
+ * 이전 컨테이너는 DOM에 남겨 둔다. reCAPTCHA가 닫힌 뒤에도 해당 노드의 style을 읽기 때문이다.
  */
 function createFreshRecaptchaVerifier(): RecaptchaVerifier {
   const auth = getAuthInstance();
   if (!auth) throw new Error("Firebase Auth가 초기화되지 않았습니다.");
-  const previousContainer = lastContainerElement;
   if (recaptchaVerifier) {
     try {
       recaptchaVerifier.clear();
@@ -60,15 +71,18 @@ function createFreshRecaptchaVerifier(): RecaptchaVerifier {
   el.setAttribute("aria-hidden", "true");
   el.style.cssText = "position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;";
   document.body.appendChild(el);
-  lastContainerElement = el;
   recaptchaVerifier = new RecaptchaVerifier(auth, containerId, {
     size: "invisible",
-    callback: () => {},
-    "expired-callback": () => {},
+    callback: () => {
+      resetRecaptchaWidget(recaptchaVerifier);
+    },
+    "expired-callback": () => {
+      resetRecaptchaWidget(recaptchaVerifier);
+    },
+    "error-callback": () => {
+      resetRecaptchaWidget(recaptchaVerifier);
+    },
   });
-  if (previousContainer?.parentNode) {
-    setTimeout(() => previousContainer.remove(), 1000);
-  }
   return recaptchaVerifier;
 }
 
@@ -108,11 +122,14 @@ export function getCurrentPhoneUser(): { phoneNumber: string } | null {
 export async function signOutPhone(): Promise<void> {
   const auth = getAuthInstance();
   if (auth) await firebaseSignOut(auth);
-  recaptchaVerifier = null;
-  if (lastContainerElement?.parentNode) {
-    lastContainerElement.remove();
-    lastContainerElement = null;
+  if (recaptchaVerifier) {
+    try {
+      recaptchaVerifier.clear();
+    } catch {
+      // ignore
+    }
   }
+  recaptchaVerifier = null;
 }
 
 export function isPhoneAuthAvailable(): boolean {

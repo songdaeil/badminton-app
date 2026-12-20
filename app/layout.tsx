@@ -11,8 +11,8 @@ const notoSansKr = Noto_Sans_KR({
 });
 
 export const metadata: Metadata = {
-  title: "경기 세팅",
-  description: "개인전 기반 매칭 및 오늘의 랭킹",
+  title: "배드민턴 경기",
+  description: "복식 개인전 명단, 대진, 점수, 순위",
   // 홈 화면 추가 시 앱처럼 보이도록 (iOS)
   other: {
     "apple-mobile-web-app-capable": "yes",

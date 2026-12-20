@@ -7,13 +7,14 @@
 
 import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import type { MyInfo } from "@/lib/game-storage";
+import type { FriendPerson } from "@/app/types";
 import { ensureFirebase, getDb } from "@/lib/firebase";
 import { getAuthInstance } from "@/lib/firebase";
 
 const USERS_COLLECTION = "users";
 
 /** Firestore에는 undefined 불가. 저장 시 null로 치환 */
-function toStoredProfile(info: MyInfo): Record<string, string | null> {
+function toStoredProfile(info: MyInfo): Record<string, string | null | FriendPerson[]> {
   return {
     name: info.name ?? "",
     gender: info.gender ?? "M",
@@ -21,7 +22,27 @@ function toStoredProfile(info: MyInfo): Record<string, string | null> {
     profileImageUrl: info.profileImageUrl ?? null,
     phoneNumber: info.phoneNumber ?? null,
     birthDate: info.birthDate ?? null,
+    clubName: info.clubName ?? null,
+    friends: info.friends ?? [],
   };
+}
+
+function parseFriends(raw: unknown): FriendPerson[] {
+  if (!Array.isArray(raw)) return [];
+  const friends: FriendPerson[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    const name = typeof o.name === "string" ? o.name.trim() : "";
+    if (!name) continue;
+    friends.push({
+      id: typeof o.id === "string" && o.id ? o.id : name,
+      name,
+      gender: o.gender === "F" ? "F" : "M",
+      grade: o.grade === "A" || o.grade === "B" || o.grade === "C" ? o.grade : "D",
+    });
+  }
+  return friends;
 }
 
 function fromStoredProfile(raw: unknown): MyInfo | null {
@@ -37,6 +58,8 @@ function fromStoredProfile(raw: unknown): MyInfo | null {
     profileImageUrl: typeof o.profileImageUrl === "string" && o.profileImageUrl ? o.profileImageUrl : undefined,
     phoneNumber: typeof o.phoneNumber === "string" && o.phoneNumber ? o.phoneNumber : undefined,
     birthDate: typeof o.birthDate === "string" && o.birthDate ? o.birthDate : undefined,
+    clubName: typeof o.clubName === "string" && o.clubName ? o.clubName : undefined,
+    friends: parseFriends(o.friends),
   };
 }
 
@@ -70,6 +93,11 @@ export async function setRemoteProfile(uid: string, info: MyInfo): Promise<boole
   try {
     const ref = doc(db, USERS_COLLECTION, uid);
     const stored = toStoredProfile(info);
+    const bytes = new TextEncoder().encode(JSON.stringify(stored)).length;
+    if (bytes > 700_000) {
+      console.error("[Firebase] setRemoteProfile 실패: 프로필 용량이 너무 큽니다.", bytes);
+      return false;
+    }
     await setDoc(ref, { profile: stored, updatedAt: serverTimestamp() }, { merge: true });
     return true;
   } catch (e) {

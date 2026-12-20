@@ -1,4 +1,4 @@
-import type { Member, Match } from "@/app/types";
+import type { FriendPerson, Member, Match } from "@/app/types";
 
 const LOCAL_KEY = "badminton_local";
 const LEGACY_LOCAL_KEY = "badminton-local";
@@ -47,9 +47,15 @@ export interface MyInfo {
   phoneNumber?: string;
   /** 생년월일 YYYY-MM-DD */
   birthDate?: string;
+  /** 클럽 이름. 경기 참가 정보에 표시 */
+  clubName?: string;
+  /** 모아 둔 친구 */
+  friends?: FriendPerson[];
   /** Firebase Auth UID. 로그인 시 프로필에 내포 → 경기 명단 '프로필로 나 추가' 시 이 UID로 연동(linkedUid) */
   uid?: string;
 }
+
+export type StartMethod = "court" | "paste" | "signup";
 
 const MYINFO_KEY = "badminton_myinfo";
 const LEGACY_MYINFO_KEY = "badminton-myinfo";
@@ -73,6 +79,8 @@ export function loadMyInfo(): MyInfo {
         email: typeof p.email === "string" ? p.email : undefined,
         phoneNumber: typeof p.phoneNumber === "string" ? p.phoneNumber : undefined,
         birthDate: typeof p.birthDate === "string" ? p.birthDate : undefined,
+        clubName: typeof p.clubName === "string" ? p.clubName : undefined,
+        friends: parseFriends(p.friends),
         uid: typeof p.uid === "string" ? p.uid : undefined,
       };
     }
@@ -88,8 +96,29 @@ export function saveMyInfo(info: MyInfo): void {
   if (info.email) payload.email = info.email;
   if (info.phoneNumber) payload.phoneNumber = info.phoneNumber;
   if (info.birthDate) payload.birthDate = info.birthDate;
+  if (info.clubName) payload.clubName = info.clubName;
   if (info.uid) payload.uid = info.uid;
-  localStorage.setItem(MYINFO_KEY, JSON.stringify(payload));
+  const stored: Record<string, unknown> = { ...payload };
+  if (info.friends && info.friends.length > 0) stored.friends = info.friends;
+  localStorage.setItem(MYINFO_KEY, JSON.stringify(stored));
+}
+
+function parseFriends(raw: unknown): FriendPerson[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const friends: FriendPerson[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    const name = typeof o.name === "string" ? o.name.trim() : "";
+    if (!name) continue;
+    friends.push({
+      id: typeof o.id === "string" && o.id ? o.id : name,
+      name,
+      gender: o.gender === "F" ? "F" : "M",
+      grade: o.grade === "A" || o.grade === "B" || o.grade === "C" ? o.grade : "D",
+    });
+  }
+  return friends;
 }
 
 export interface GameData {
@@ -119,6 +148,14 @@ export interface GameData {
   importedFromShare?: string | null;
   /** 실시간 동기화용 Firestore 문서 id. 있으면 이 경기는 공유 문서와 동기화됨 */
   shareId?: string | null;
+  /** 시작 방법. court 바로 시작, paste 명단 붙여 넣기, signup 신청 받기 */
+  startMethod?: StartMethod;
+  /** 신청 자리 수. 신청 받기에서 빈 자리로 보여 준다 */
+  signupSlots?: number;
+  /** 신청을 받는 중이면 true */
+  signupOpen?: boolean;
+  /** 만들 때 적은 클럽 이름 */
+  clubName?: string | null;
 }
 
 /** 기존 경기 데이터에 덮어쓸 필드만 적용해 새 GameData 생성. createdAt·createdBy·shareId 등은 existing 유지. */
@@ -138,6 +175,10 @@ export function buildGameDataPayload(existing: GameData, overrides: Partial<Game
     playingUpdatedAt: overrides.playingUpdatedAt !== undefined ? overrides.playingUpdatedAt : existing.playingUpdatedAt,
     importedFromShare: existing.importedFromShare ?? overrides.importedFromShare ?? undefined,
     shareId: overrides.shareId !== undefined ? overrides.shareId : (existing.shareId ?? undefined),
+    startMethod: overrides.startMethod !== undefined ? overrides.startMethod : existing.startMethod,
+    signupSlots: overrides.signupSlots !== undefined ? overrides.signupSlots : existing.signupSlots,
+    signupOpen: overrides.signupOpen !== undefined ? overrides.signupOpen : existing.signupOpen,
+    clubName: overrides.clubName !== undefined ? overrides.clubName : existing.clubName,
   };
 }
 
@@ -210,6 +251,10 @@ export function loadGame(gameId: string | null): GameData {
           playingUpdatedAt: typeof parsed.playingUpdatedAt === "string" ? parsed.playingUpdatedAt : undefined,
           importedFromShare: typeof parsed.importedFromShare === "string" ? parsed.importedFromShare : undefined,
           shareId: typeof parsed.shareId === "string" ? parsed.shareId : undefined,
+          startMethod: parsed.startMethod === "court" || parsed.startMethod === "paste" || parsed.startMethod === "signup" ? parsed.startMethod : undefined,
+          signupSlots: typeof parsed.signupSlots === "number" && parsed.signupSlots > 0 ? parsed.signupSlots : undefined,
+          signupOpen: typeof parsed.signupOpen === "boolean" ? parsed.signupOpen : undefined,
+          clubName: typeof parsed.clubName === "string" ? parsed.clubName : undefined,
         };
       }
     }
@@ -249,6 +294,10 @@ export function saveGame(gameId: string | null, data: GameData): void {
       playingUpdatedAt: data.playingUpdatedAt ?? null,
       importedFromShare: data.importedFromShare ?? null,
       shareId: data.shareId ?? null,
+      startMethod: data.startMethod ?? null,
+      signupSlots: data.signupSlots ?? null,
+      signupOpen: data.signupOpen ?? null,
+      clubName: data.clubName ?? null,
     })
   );
 }

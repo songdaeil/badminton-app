@@ -13,7 +13,9 @@ import {
   getSharedGameIdsByUid,
   getUserGameList,
   isSyncAvailable,
+  mergeGameData,
   mergeUserGameList,
+  setSharedGame,
   setUserGameList,
   subscribeSharedGame,
   subscribeUserGameList,
@@ -96,7 +98,9 @@ export function useGameListSync(
       const unsub = subscribeSharedGame(
         shareId,
         (data) => {
-          saveGame(e.id, { ...data, shareId });
+          const local = loadGame(e.id);
+          const merged = mergeGameData({ ...data, shareId }, { ...local, shareId }, currentAuthUidRef.current);
+          saveGame(e.id, { ...merged, shareId });
           onListChange();
         },
         undefined,
@@ -124,7 +128,19 @@ export function useGameListSync(
           if (!shareId || byShare.has(shareId)) continue;
           const stillThere = await getSharedGame(shareId);
           if (applyGenerationRef.current !== gen) return;
-          if (stillThere) byShare.set(shareId, { id, shareId });
+          if (stillThere) {
+            byShare.set(shareId, { id, shareId });
+            continue;
+          }
+          const local = loadGame(id);
+          const uid = currentAuthUidRef.current;
+          const owned = Boolean(uid && local.createdByUid && local.createdByUid === uid);
+          const hasLocalData = (local.members?.length ?? 0) > 0 || (local.matches?.length ?? 0) > 0;
+          if (owned && hasLocalData) {
+            const written = await setSharedGame(shareId, { ...local, shareId });
+            if (applyGenerationRef.current !== gen) return;
+            if (written.ok) byShare.set(shareId, { id, shareId });
+          }
         }
         const merged = [...noShare, ...byShare.values()];
         const seenLocal = new Set<string>();
@@ -186,7 +202,7 @@ export function useGameListSync(
       if (cancelled || !isSyncAvailable()) return;
 
       // UID가 바뀐 경우에만 로컬 비움 (다른 계정 목록 제거). 같은 UID면 비우지 않아 추가한 경기가 바로 화면에 남음
-      const uidChanged = prevAuthUidRef.current !== authUid;
+      const uidChanged = Boolean(prevAuthUidRef.current && prevAuthUidRef.current !== authUid);
       prevAuthUidRef.current = authUid;
       if (uidChanged) {
         saveGameList([]);

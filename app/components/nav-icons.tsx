@@ -1,13 +1,11 @@
 "use client";
 
-/** 하단 네비게이션용 아이콘 (Lucide 스타일, currentColor 상속) */
 const size = 40;
 const stroke = 2;
 
 type IconProps = { size?: number; className?: string };
 type MyInfoIconProps = IconProps & { filled?: boolean };
 
-/** 경기 방식 - 설정/슬라이더 */
 export function NavIconGameMode({ size: s = size, className }: IconProps) {
   return (
     <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
@@ -24,7 +22,6 @@ export function NavIconGameMode({ size: s = size, className }: IconProps) {
   );
 }
 
-/** 경기 목록 - 목록 */
 export function NavIconGameList({ size: s = size, className }: IconProps) {
   return (
     <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
@@ -38,7 +35,6 @@ export function NavIconGameList({ size: s = size, className }: IconProps) {
   );
 }
 
-/** 경기 이사 - 나의 정보/사용자 (filled: 프로필 완성 시 검정 채움) */
 export function NavIconMyInfo({ size: s = size, className, filled }: MyInfoIconProps) {
   if (filled) {
     return (

@@ -84,6 +84,14 @@ head div {
   scroll-behavior: smooth;
 }
 
+button,
+a,
+input,
+select,
+textarea {
+  min-height: 2.75rem;
+}
+
 /* 버튼 프라이머리 - 알약형 */
 .btn-primary {
   background: var(--primary);

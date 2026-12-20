@@ -35,6 +35,25 @@ function toStoredData(data: GameData): Record<string, unknown> {
   return JSON.parse(json) as Record<string, unknown>;
 }
 
+/** 만든이와 명단에 연동된 계정. 참여 경기 목록 복구에 쓴다. */
+export function collectParticipantUids(data: GameData): string[] {
+  const ids = new Set<string>();
+  if (typeof data.createdByUid === "string" && data.createdByUid) ids.add(data.createdByUid);
+  for (const member of data.members ?? []) {
+    if (typeof member.linkedUid === "string" && member.linkedUid) ids.add(member.linkedUid);
+  }
+  return Array.from(ids);
+}
+
+function sharedGameDoc(data: GameData, createdByUid?: string | null) {
+  return {
+    gameData: toStoredData(data),
+    updatedAt: serverTimestamp(),
+    createdByUid: createdByUid ?? data.createdByUid ?? null,
+    participantUids: collectParticipantUids(data),
+  };
+}
+
 /** Firestore 업로드 시 전송되는 문서의 대략적인 크기(바이트). gameData + updatedAt 필드 기준 UTF-8 길이 */
 export function getFirestorePayloadSize(data: GameData): number {
   const doc = { gameData: toStoredData(data), updatedAt: null };
@@ -184,6 +203,10 @@ export function mergeGameData(remote: GameData, local: GameData, editorUid?: str
     gameMode: isOwner ? (local.gameMode ?? remote.gameMode) : remote.gameMode,
     gameSettings: isOwner ? (local.gameSettings ?? remote.gameSettings) : remote.gameSettings,
     myProfileMemberId: isOwner ? (local.myProfileMemberId ?? remote.myProfileMemberId) : remote.myProfileMemberId,
+    startMethod: isOwner ? (local.startMethod ?? remote.startMethod) : remote.startMethod,
+    signupSlots: isOwner ? (local.signupSlots ?? remote.signupSlots) : remote.signupSlots,
+    signupOpen: isOwner ? (local.signupOpen ?? remote.signupOpen) : remote.signupOpen,
+    clubName: isOwner ? (local.clubName ?? remote.clubName) : remote.clubName,
   };
 }
 
@@ -222,17 +245,12 @@ export async function addSharedGame(data: GameData): Promise<string | null> {
     return null;
   }
   try {
-    const payload = toStoredData(data);
     const size = getFirestorePayloadSize(data);
     if (typeof process !== "undefined" && process.env.NODE_ENV === "development") {
       console.log("[Firebase] 업로드 용량:", size, "bytes", `(${(size / 1024).toFixed(2)} KB)`);
     }
     const colRef = collection(db, COLLECTION);
-    const docRef = await addDoc(colRef, {
-      gameData: payload,
-      updatedAt: serverTimestamp(),
-      createdByUid: data.createdByUid ?? null,
-    });
+    const docRef = await addDoc(colRef, sharedGameDoc(data, data.createdByUid ?? null));
     return docRef.id;
   } catch (e) {
     console.error("[Firebase] addSharedGame 실패:", e);
@@ -272,16 +290,11 @@ export async function setSharedGame(shareId: string, data: GameData): Promise<Sh
           merged = mergeGameData(remote, data, editorUid);
         }
       }
-      const payload = toStoredData(merged);
       const size = getFirestorePayloadSize(merged);
       if (typeof process !== "undefined" && process.env.NODE_ENV === "development") {
         console.log("[Firebase] 업로드 용량:", size, "bytes", `(${(size / 1024).toFixed(2)} KB)`);
       }
-      transaction.set(ref, {
-        gameData: payload,
-        updatedAt: serverTimestamp(),
-        createdByUid: merged.createdByUid ?? data.createdByUid ?? snap.data()?.createdByUid ?? null,
-      });
+      transaction.set(ref, sharedGameDoc(merged, merged.createdByUid ?? data.createdByUid ?? snap.data()?.createdByUid ?? null));
     });
     return { ok: true, conflicts };
   } catch (e) {
@@ -306,11 +319,7 @@ export async function unlinkUidFromSharedGame(shareId: string, uid: string): Pro
       ? (remote.members ?? []).map((m) => (m.linkedUid === uid ? { ...m, linkedUid: undefined } : m))
       : (remote.members ?? []).filter((m) => m.linkedUid !== uid);
     const merged = { ...remote, members };
-    transaction.set(ref, {
-      gameData: toStoredData(merged),
-      updatedAt: serverTimestamp(),
-      createdByUid: snap.data()?.createdByUid ?? merged.createdByUid ?? null,
-    });
+    transaction.set(ref, sharedGameDoc(merged, snap.data()?.createdByUid ?? merged.createdByUid ?? null));
   });
 }
 
@@ -344,8 +353,7 @@ export async function deleteSharedGame(shareId: string): Promise<boolean> {
   }
 }
 
-/** sharedGames 컬렉션에서 해당 UID가 만든 문서 id(shareId) 목록 조회.
- * 최상위 createdByUid가 없는 기존 문서는 gameData.createdByUid로 찾고, 한 번 최상위 필드를 채워 둠. */
+/** sharedGames 컬렉션에서 해당 UID가 만든 문서 id(shareId) 목록 조회. */
 export async function getSharedGameIdsByUid(uid: string): Promise<string[]> {
   const ok = await ensureFirebase();
   const db = getDb();
@@ -354,10 +362,25 @@ export async function getSharedGameIdsByUid(uid: string): Promise<string[]> {
     const colRef = collection(db, COLLECTION);
     const q = query(colRef, where("createdByUid", "==", uid));
     const snap = await getDocs(q);
-    const fromQuery = snap.docs.map((d) => d.id);
-    return fromQuery;
+    return snap.docs.map((d) => d.id);
   } catch (e) {
     console.error("[Firebase] getSharedGameIdsByUid 실패:", e);
+    return [];
+  }
+}
+
+/** 명단에 연동된 참여 경기. 규칙이 아직 예전 것이면 빈 목록으로 두고 userGameLists로 복구한다. */
+export async function getSharedGameIdsByParticipant(uid: string): Promise<string[]> {
+  const ok = await ensureFirebase();
+  const db = getDb();
+  if (!ok || !db) return [];
+  try {
+    const colRef = collection(db, COLLECTION);
+    const q = query(colRef, where("participantUids", "array-contains", uid));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.id);
+  } catch (e) {
+    console.error("[Firebase] getSharedGameIdsByParticipant 실패:", e);
     return [];
   }
 }
@@ -385,14 +408,14 @@ export async function getUserGameList(uid: string): Promise<GameListEntry[]> {
   }
 }
 
-/** 해당 uid의 경기 목록(만든 경기 + 참여한 경기) 반환 */
+/** 해당 uid의 경기 목록(만든 경기 + 참여한 경기) 반환.
+ * 참여 경기 조회는 규칙에 participantUids 목록 허용이 게시된 뒤에만 켠다. 지금은 userGameLists로 참여 경기를 유지한다. */
 export async function getGameListForUid(uid: string): Promise<GameListEntry[]> {
   const [list, createdShareIds] = await Promise.all([
     getUserGameList(uid),
     getSharedGameIdsByUid(uid),
   ]);
   const mine: GameListEntry[] = [...list];
-  // createdByUid로 찾은 공유 경기 중 목록에 없는 것 추가
   const existingShareIds = new Set(mine.map((e) => e.shareId).filter((s): s is string => typeof s === "string" && s.length > 0));
   for (const shareId of createdShareIds) {
     if (!existingShareIds.has(shareId)) {
@@ -479,6 +502,7 @@ export function subscribeUserGameList(
       ref,
       (snap) => {
         if (!snap.exists()) {
+          onData([]);
           return;
         }
         const list = snap.data()?.list;

@@ -1,5 +1,6 @@
 import {
   GAME_MODES,
+  FORMAT_CATALOG,
   GRADE_ORDER,
   TARGET_TOTAL_GAMES_TABLE,
   getTargetTotalGames,
@@ -7,7 +8,7 @@ import {
   generateMatchesByGameMode,
 } from "@/lib/game-logic";
 
-export { GAME_MODES, GRADE_ORDER, TARGET_TOTAL_GAMES_TABLE, getTargetTotalGames, buildRoundRobinMatches, generateMatchesByGameMode };
+export { GAME_MODES, FORMAT_CATALOG, GRADE_ORDER, TARGET_TOTAL_GAMES_TABLE, getTargetTotalGames, buildRoundRobinMatches, generateMatchesByGameMode };
 
 /** 21점 1경기당 예상 소요 시간(분) */
 export const MINUTES_PER_21PT_GAME = 15;
