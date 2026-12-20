@@ -82,6 +82,16 @@ export function FriendBook({
           >
             친구 넣기
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setName("");
+              setAdding(false);
+            }}
+            className="w-full min-h-12 rounded-xl text-lg font-medium text-slate-700 bg-white border border-[#d7e0ec] btn-tap"
+          >
+            취소
+          </button>
         </div>
       ) : (
         <button

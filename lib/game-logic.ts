@@ -1,4 +1,5 @@
 import type { GameMode, Member, Match } from "@/app/types";
+import { isFinishedScore } from "@/lib/match-stats";
 
 // ---------------------------------------------------------------------------
 // 경기 방식 설정 (경기 방식 탭·경기 생성 공통)
@@ -273,6 +274,13 @@ export function buildRoundRobinMatches(members: Member[], targetTotal: number): 
   }));
 }
 
+function matchPlayersKey(match: Match): string {
+  return [...match.team1.players, ...match.team2.players]
+    .map((p) => p.id)
+    .sort()
+    .join(",");
+}
+
 /** 경기 방식에 따른 경기 생성 단일 진입점. 경기 목록 "경기 생성" 시 이 함수만 사용. */
 export function generateMatchesByGameMode(gameModeId: string, members: Member[]): Match[] {
   if (gameModeId === "individual" || gameModeId === "individual_b") {
@@ -280,4 +288,13 @@ export function generateMatchesByGameMode(gameModeId: string, members: Member[])
     return buildRoundRobinMatches(members, target);
   }
   return [];
+}
+
+/** 점수가 있는 경기는 그대로 두고, 지금 명단으로 아직 안 친 경기만 다시 만든다. */
+export function rebuildDrawKeepingScores(gameModeId: string, members: Member[], matches: Match[]): Match[] {
+  const kept = matches.filter(isFinishedScore);
+  if (kept.length === 0) return generateMatchesByGameMode(gameModeId, members);
+  const keptKeys = new Set(kept.map(matchPlayersKey));
+  const fresh = generateMatchesByGameMode(gameModeId, members).filter((m) => !keptKeys.has(matchPlayersKey(m)));
+  return [...kept, ...fresh];
 }

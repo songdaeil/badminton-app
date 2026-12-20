@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { addGameToList, buildGameDataPayload, createGameId, DEFAULT_GAME_SETTINGS, DEFAULT_MYINFO, loadGame, loadGameList, removeGameFromList, saveGame, saveGameList, saveMyInfo } from "@/lib/game-storage";
 import type { GameData, GameSettings, MyInfo, StartMethod } from "@/lib/game-storage";
@@ -20,21 +20,25 @@ import type { FriendPerson, GameMode, Grade, Member, Match } from "./types";
 import { IconCategoryUser, IconCategoryUsers, IconCategoryUsersRound } from "./components/category-icons";
 import { NavIconGameList, NavIconGameMode, NavIconMyInfo } from "./components/nav-icons";
 import { useGameListSync } from "@/app/hooks/useGameListSync";
-import { applyMyProfileToMembers, buildRankingFromMatchesOnly, gameHasRecordedScore, isRecordedScore, recomputeMemberStatsFromMatches, resolveMyProfileMemberId, rosterOutOfSyncWithDraw } from "@/lib/match-stats";
+import { applyMyProfileToMembers, buildRankingFromMatchesOnly, gameHasRecordedScore, isFinishedScore, isRankingConfirmed, isTieScore, matchPlayersOnRoster, matchScoreSaveError, maxEnterableScore, remainingMatchCount, recomputeMemberStatsFromMatches, resolveMyProfileMemberId, rosterOutOfSyncWithDraw } from "@/lib/match-stats";
+import { detailStepForGame, formatGameWhen, gameListMeta, gameListTitle, gameStage, pickCurrentActionGameId, sortGameIdsForList } from "@/lib/game-flow";
 import {
   createId,
   formatEstimatedDuration,
   formatSavedAt,
+  FORMAT_CATALOG,
   GAME_MODES,
   getMaxCourts,
   getTargetTotalGames,
   generateMatchesByGameMode,
+  rebuildDrawKeepingScores,
   GRADE_ORDER,
   MINUTES_PER_21PT_GAME,
   TIME_OPTIONS_30MIN,
 } from "@/lib/game-mode-utils";
-import { LOGIN_GATE_KEY, NAV_ORDER, PRIMARY, PRIMARY_LIGHT, PENDING_SHARE_KEY, PROFILE_UPLOADED_KEY, CONTACT_EMAIL } from "@/app/constants";
+import { LOGIN_GATE_KEY, NAV_ORDER, PRIMARY, PRIMARY_LIGHT, PENDING_SHARE_KEY, PROFILE_UPLOADED_KEY, CONTACT_EMAIL, HAD_PHONE_LOGIN_KEY } from "@/app/constants";
 import { CreateFormatCatalog } from "@/app/components/CreateFormatCatalog";
+import { FormatModeIcon } from "@/app/components/format-mode-icons";
 import { CalendarDays, ChevronLeft, CircleHelp, ClipboardList, LayoutGrid, LogOut, Mail, Medal, Phone, Trophy, UserRound, Users } from "lucide-react";
 import { ProfileAvatar } from "@/app/components/ProfileAvatar";
 import { ScoreMatchCard } from "@/app/components/ScoreMatchCard";
@@ -71,14 +75,15 @@ function mergeRemoteGame(localId: string, remote: GameData, shareId: string, uid
   return { ...mergeGameData({ ...remote, shareId }, { ...local, shareId }, uid), shareId };
 }
 
-function rosterNeedsRedrawMessage(memberCount: number, minPlayers: number, maxPlayers: number): string {
+function rosterNeedsRedrawMessage(memberCount: number, minPlayers: number, maxPlayers: number, remainingGames = 0): string {
+  const remain = remainingGames > 0 ? ` 남은 경기 ${remainingGames}.` : "";
   if (memberCount < minPlayers) {
-    return `명단과 대진이 다릅니다. ${minPlayers}명 이상이 되면 대진을 다시 만드세요.`;
+    return `사람을 ${minPlayers}명까지 다시 모으세요.${remain}`;
   }
   if (memberCount > maxPlayers) {
-    return `명단과 대진이 다릅니다. 인원은 ${maxPlayers}명까지입니다.`;
+    return `명단과 대진이 다릅니다. 인원은 ${maxPlayers}명까지입니다.${remain}`;
   }
-  return "명단과 대진이 다릅니다. 만든이가 대진을 다시 만들어야 점수를 적을 수 있습니다.";
+  return `명단과 대진이 다릅니다. 연동된 사람이 대진을 다시 만들 수 있습니다.${remain}`;
 }
 
 function parseShareParam(raw: string): string | null {
@@ -97,7 +102,7 @@ function parseShareParam(raw: string): string | null {
   return null;
 }
 
-/** 내 프로필을 명단에 넣는다. 이미 있으면 그 칸을 나로 표시하고, 점수가 있거나 가득 차면 넣지 않는다. */
+/** 내 프로필을 명단에 넣는다. 이미 있으면 그 칸을 나로 표시하고, 가득 차면 넣지 않는다. */
 function joinSelfToGameData(
   data: GameData,
   profile: { uid?: string | null; name?: string; gender?: "M" | "F"; grade?: Grade }
@@ -110,8 +115,6 @@ function joinSelfToGameData(
   if (existing) {
     return { ...data, myProfileMemberId: existing.id };
   }
-  const hasScore = gameHasRecordedScore(data.matches);
-  if (hasScore) return data;
   const mode = GAME_MODES.find((m) => m.id === data.gameMode) ?? GAME_MODES[0];
   if (data.startMethod === "signup" && data.signupOpen === false) return data;
   const cap = data.signupSlots && data.signupSlots > 0 ? Math.min(data.signupSlots, mode.maxPlayers ?? 12) : (mode.maxPlayers ?? 12);
@@ -192,6 +195,9 @@ export function GameView({ gameId }: { gameId: string | null }) {
   const [playingUpdatedAt, setPlayingUpdatedAt] = useState<string | undefined>(undefined);
   /** 전화 인증된 Firebase 세션이 있을 때만 true. 세션 깃발이 아니라 Auth 상태가 기준 */
   const [loginGatePassed, setLoginGatePassed] = useState(false);
+  /** Firebase Auth 첫 응답 전에는 계정 만들기 화면을 보여 주지 않음 */
+  const [authReady, setAuthReady] = useState(false);
+  const [hadPhoneLogin, setHadPhoneLogin] = useState(false);
   /** 오프라인 미지원: 네트워크 연결 여부. false면 쓰기 차단·배너 표시 */
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
   /** 로그인한 사용자 UID (프로필 Firestore 동기화용) */
@@ -242,6 +248,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
   const [showRegenerateConfirm, setShowRegenerateConfirm] = useState(false);
   const [showWithdrawConfirm, setShowWithdrawConfirm] = useState(false);
   const [detailStep, setDetailStep] = useState<"people" | "draw" | "score" | "result">("people");
+  const [finishedRosterOpen, setFinishedRosterOpen] = useState(false);
   const [joinLinkOpen, setJoinLinkOpen] = useState(false);
   const [joinLinkInput, setJoinLinkInput] = useState("");
   /** 경기 생성 후 명단이 바뀌지 않았으면 버튼 비활성화. 명단 변경 시 true로 바꿔 다시 활성화 */
@@ -274,6 +281,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
   /** 로드/구독에서 '현재 명단·경기'와 비교할 때 사용 (state와 동기화) */
   const membersRef = useRef<Member[]>([]);
   const matchesRef = useRef<Match[]>([]);
+  const autoOpenedGameRef = useRef(false);
   membersRef.current = members;
   matchesRef.current = matches;
   /** applyMyProfileToMembers에 넘길 나의 프로필 객체 (한 곳에서만 정의해 7곳에서 재사용) */
@@ -320,6 +328,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
     const uid = myInfo.uid ?? getCurrentUserUid();
     return Boolean(uid && members.some((m) => m.linkedUid === uid));
   }, [members, myInfo.uid]);
+  const canManageGame = isGameOwner || isOnRoster;
   const hasSavedScore = useMemo(
     () => gameHasRecordedScore(matches),
     [matches]
@@ -328,54 +337,17 @@ export function GameView({ gameId }: { gameId: string | null }) {
     () => rosterOutOfSyncWithDraw(members, matches),
     [members, matches]
   );
-  const canRecordScores = isOnRoster && !rosterOutOfSync;
+  const canRecordScores = isOnRoster;
+  const remainingGames = remainingMatchCount(matches);
+  const rankingConfirmed = isRankingConfirmed(members, matches);
   const gameMode = GAME_MODES.find((m) => m.id === gameModeId) ?? GAME_MODES[0];
   /** 테이블 내 직접입력 행: 새 참가자 입력값 */
   const [newMemberName, setNewMemberName] = useState("");
   const [newMemberGender, setNewMemberGender] = useState<"M" | "F">("M");
   const [newMemberGrade, setNewMemberGrade] = useState<Grade>("B");
 
-  useEffect(() => {
-    if (effectiveGameId === null) {
-      setMembers([]);
-      setMatches([]);
-      setGameName("");
-      setGameModeId(GAME_MODES[0].id);
-      setGameModeCategoryId(GAME_MODES[0].categoryId ?? GAME_CATEGORIES[0].id);
-      setGameSettings({ ...DEFAULT_GAME_SETTINGS });
-      setScoreInputs({});
-      setSelectedPlayingMatchIds([]);
-      setPlayingUpdatedAt(undefined);
-      setMyProfileMemberId(null);
-      setHighlightMemberId(null);
-      setRosterChangedSinceGenerate(true);
-      setMounted(true);
-      return;
-    }
-    const id = effectiveGameId;
-    let cancelled = false;
-    (async () => {
-      let data = loadGame(id);
-      if (data.shareId && isSyncAvailable()) {
-        const remote = await getSharedGame(data.shareId);
-        if (cancelled) return;
-        if (remote) {
-          const uid = myInfo.uid ?? getCurrentUserUid();
-          const merged = mergeRemoteGame(id, remote, data.shareId, uid);
-          saveGame(id, merged);
-          data = merged;
-          const remoteHasSelf = Boolean(uid && (remote.members ?? []).some((m) => m.linkedUid === uid));
-          const mergedHasSelf = Boolean(uid && (merged.members ?? []).some((m) => m.linkedUid === uid));
-          const localSaved = (merged.matches ?? []).filter((m) => isRecordedScore(m)).length;
-          const remoteSaved = (remote.matches ?? []).filter((m) => isRecordedScore(m)).length;
-          if ((!remoteHasSelf && mergedHasSelf) || localSaved > remoteSaved) {
-            uploadSharedGameIfNeeded(merged)
-              .then((result) => applySharedWriteResult(result, merged, setLastFirestoreUploadBytes, setShareToast))
-              .catch(() => {});
-          }
-        }
-      }
-      if (cancelled) return;
+  useLayoutEffect(() => {
+    const applyLoadedGame = (data: ReturnType<typeof loadGame>) => {
       const loadedMembers = data.members ?? [];
       const loadedMatches = data.matches ?? [];
       const hadEmptyLoad = loadedMembers.length === 0 && loadedMatches.length === 0;
@@ -391,7 +363,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
         }
         setScoreInputs(inputs);
         const matchIdSet = new Set(loadedMatches.map((m) => String(m.id)));
-        const validPlayingIds = (data.playingMatchIds ?? []).filter((id) => matchIdSet.has(id));
+        const validPlayingIds = (data.playingMatchIds ?? []).filter((pid) => matchIdSet.has(pid));
         setSelectedPlayingMatchIds(validPlayingIds);
         setPlayingUpdatedAt(data.playingUpdatedAt ?? undefined);
         setRosterChangedSinceGenerate(
@@ -413,7 +385,51 @@ export function GameView({ gameId }: { gameId: string | null }) {
       setSignupSlots(typeof data.signupSlots === "number" && data.signupSlots > 0 ? data.signupSlots : (loadedMode.maxPlayers ?? 8));
       setSignupOpen(data.signupOpen === true);
       setGameClubName(typeof data.clubName === "string" ? data.clubName : "");
+    };
+
+    if (effectiveGameId === null) {
+      setMembers([]);
+      setMatches([]);
+      setGameName("");
+      setGameModeId(GAME_MODES[0].id);
+      setGameModeCategoryId(GAME_MODES[0].categoryId ?? GAME_CATEGORIES[0].id);
+      setGameSettings({ ...DEFAULT_GAME_SETTINGS });
+      setScoreInputs({});
+      setSelectedPlayingMatchIds([]);
+      setPlayingUpdatedAt(undefined);
+      setMyProfileMemberId(null);
+      setHighlightMemberId(null);
+      setRosterChangedSinceGenerate(true);
       setMounted(true);
+      return;
+    }
+    const id = effectiveGameId;
+    applyLoadedGame(loadGame(id));
+    setMounted(true);
+    let cancelled = false;
+    (async () => {
+      let data = loadGame(id);
+      if (data.shareId && isSyncAvailable()) {
+        const remote = await getSharedGame(data.shareId);
+        if (cancelled) return;
+        if (remote) {
+          const uid = myInfo.uid ?? getCurrentUserUid();
+          const merged = mergeRemoteGame(id, remote, data.shareId, uid);
+          saveGame(id, merged);
+          data = merged;
+          const remoteHasSelf = Boolean(uid && (remote.members ?? []).some((m) => m.linkedUid === uid));
+          const mergedHasSelf = Boolean(uid && (merged.members ?? []).some((m) => m.linkedUid === uid));
+          const localSaved = (merged.matches ?? []).filter((m) => isFinishedScore(m)).length;
+          const remoteSaved = (remote.matches ?? []).filter((m) => isFinishedScore(m)).length;
+          if ((!remoteHasSelf && mergedHasSelf) || localSaved > remoteSaved) {
+            uploadSharedGameIfNeeded(merged)
+              .then((result) => applySharedWriteResult(result, merged, setLastFirestoreUploadBytes, setShareToast))
+              .catch(() => {});
+          }
+        }
+      }
+      if (cancelled) return;
+      applyLoadedGame(data);
       if (data.shareId) sharedGameLoadDoneAtRef.current = Date.now();
     })();
     return () => { cancelled = true; };
@@ -540,7 +556,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
     };
   }, [effectiveGameId, syncGameListToFirebase]);
 
-  /** 공유 링크를 열면 내 목록에 넣는다. 점수가 있기 전에만 명단에 나를 넣는다. */
+  /** 공유 링크를 열면 내 목록에 넣는다. 자리가 있으면 점수가 난 뒤에도 명단에 나를 넣는다. */
   const processShareAndOpenDetail = useCallback(
     (share: string) => {
       const existingIds = loadGameList();
@@ -574,14 +590,12 @@ export function GameView({ gameId }: { gameId: string | null }) {
         const hasDraw = (data.matches ?? []).length > 0;
         const mode = GAME_MODES.find((m) => m.id === data.gameMode) ?? GAME_MODES[0];
         if (uid && !wasOnRoster && !nowOnRoster) {
-          if (recorded) {
-            setShareToast("이미 점수가 있어 명단에 넣지 않았습니다. 경기는 볼 수 있습니다.");
-          } else if ((data.members ?? []).length >= (mode.maxPlayers ?? 12)) {
+          if ((data.members ?? []).length >= (mode.maxPlayers ?? 12)) {
             setShareToast("경기 인원이 가득 차 명단에 넣지 않았습니다. 경기는 볼 수 있습니다.");
           }
           setTimeout(() => setShareToast(null), 4000);
         } else if (uid && !wasOnRoster && nowOnRoster && hasDraw) {
-          setShareToast("명단에 넣었습니다. 대진에 들어가려면 만든이가 대진을 다시 만들어야 합니다.");
+          setShareToast("명단에 넣었습니다. 대진에 들어가려면 연동된 사람이 대진을 다시 만들어야 합니다.");
           setTimeout(() => setShareToast(null), 4000);
         } else if (signupNeedsTap && !wasOnRoster && !recorded) {
           setShareToast("빈 자리를 눌러 참가하세요.");
@@ -677,11 +691,18 @@ export function GameView({ gameId }: { gameId: string | null }) {
   useEffect(() => {
     let cancelled = false;
     let unsub: (() => void) | null = null;
+    if (typeof window !== "undefined") {
+      setHadPhoneLogin(localStorage.getItem(HAD_PHONE_LOGIN_KEY) === "1");
+    }
     ensureFirebase().then(() => {
       if (cancelled) return;
       const auth = getAuthInstance();
-      if (!auth) return;
+      if (!auth) {
+        setAuthReady(true);
+        return;
+      }
       unsub = onAuthStateChanged(auth, (user) => {
+        setAuthReady(true);
         if (user && !user.phoneNumber) {
           firebaseSignOut(auth).catch(() => {});
           setAuthUid(null);
@@ -692,7 +713,12 @@ export function GameView({ gameId }: { gameId: string | null }) {
         const uid = user?.uid ?? null;
         const phone = user?.phoneNumber ?? undefined;
         setAuthUid(uid);
-        setLoginGatePassed(Boolean(uid && phone));
+        const passed = Boolean(uid && phone);
+        setLoginGatePassed(passed);
+        if (passed && typeof window !== "undefined") {
+          localStorage.setItem(HAD_PHONE_LOGIN_KEY, "1");
+          setHadPhoneLogin(true);
+        }
         if (!uid) {
           setHasUploadedProfileAfterLogin(false);
           setProfileCheckDone(false);
@@ -780,14 +806,27 @@ export function GameView({ gameId }: { gameId: string | null }) {
 
   useEffect(() => {
     if (selectedGameId == null) return;
-    const data = loadGame(selectedGameId);
-    const ms = data.matches ?? [];
-    const rec = gameHasRecordedScore(ms);
-    const out = rosterOutOfSyncWithDraw(data.members ?? [], ms);
-    if (ms.length === 0) setDetailStep("people");
-    else if (rec) setDetailStep("result");
-    else setDetailStep("score");
+    setFinishedRosterOpen(false);
+    setDetailStep(detailStepForGame(loadGame(selectedGameId)));
   }, [selectedGameId]);
+
+  /** 로그인 뒤 지금 할 경기가 있으면 그 경기를 연다. 공유 링크가 있으면 링크를 먼저 연다. */
+  useEffect(() => {
+    if (!loginGatePassed || !isProfileComplete || typeof window === "undefined") return;
+    if (autoOpenedGameRef.current) return;
+    if (sessionStorage.getItem(PENDING_SHARE_KEY)) return;
+    if (selectedGameId != null) {
+      autoOpenedGameRef.current = true;
+      return;
+    }
+    const ids = loadGameList();
+    if (ids.length === 0) return;
+    autoOpenedGameRef.current = true;
+    const currentId = pickCurrentActionGameId(ids, loadGame);
+    if (!currentId) return;
+    setNavView("record");
+    setSelectedGameId(currentId);
+  }, [loginGatePassed, isProfileComplete, selectedGameId, listRefreshKey]);
 
   /** 경기 목록 상세·프로필 수정 열림 시 캐러셀 스와이프 무시용 ref 동기화 */
   useEffect(() => {
@@ -837,8 +876,8 @@ export function GameView({ gameId }: { gameId: string | null }) {
   }, [doSectionRefresh]);
 
   /** 백키 처리: 하위 레벨이면 상위로, 최상위면 백그라운드 (ref로 최신 값 참조) */
-  const backKeyStateRef = useRef({ selectedGameId, profileEditOpen, profileEditClosing, showRegenerateConfirm, showGameModeHelp, showRecordHelp });
-  backKeyStateRef.current = { selectedGameId, profileEditOpen, profileEditClosing, showRegenerateConfirm, showGameModeHelp, showRecordHelp };
+  const backKeyStateRef = useRef({ selectedGameId, profileEditOpen, profileEditClosing, showRegenerateConfirm, showGameModeHelp, showRecordHelp, startMethodModeId, pasteModeId, formatIntroId });
+  backKeyStateRef.current = { selectedGameId, profileEditOpen, profileEditClosing, showRegenerateConfirm, showGameModeHelp, showRecordHelp, startMethodModeId, pasteModeId, formatIntroId };
 
   useEffect(() => {
     if (typeof window === "undefined" || !loginGatePassed) return;
@@ -871,6 +910,21 @@ export function GameView({ gameId }: { gameId: string | null }) {
       }
       if (s.showRecordHelp) {
         setShowRecordHelp(false);
+        history.pushState(state, "", window.location.href);
+        return;
+      }
+      if (s.pasteModeId) {
+        setPasteModeId(null);
+        history.pushState(state, "", window.location.href);
+        return;
+      }
+      if (s.startMethodModeId) {
+        setStartMethodModeId(null);
+        history.pushState(state, "", window.location.href);
+        return;
+      }
+      if (s.formatIntroId) {
+        setFormatIntroId(null);
         history.pushState(state, "", window.location.href);
         return;
       }
@@ -1227,13 +1281,8 @@ export function GameView({ gameId }: { gameId: string | null }) {
   /** 경기 방식에서 선정한 로직으로만 경기 생성. 생성 직후 즉시 저장·공유 반영하여 첫 진입 시에도 경기 현황 유지. */
   const doMatch = useCallback(() => {
     if (effectiveGameId === null) return;
-    if (hasSavedScore) {
-      setShareToast("점수가 있으면 대진을 바꾸지 않습니다.");
-      setTimeout(() => setShareToast(null), 3000);
-      return;
-    }
-    if (!isGameOwner) {
-      setShareToast("대진 생성은 만든이만 할 수 있습니다.");
+    if (!canManageGame) {
+      setShareToast("대진은 계정 연동된 사람만 만들 수 있습니다.");
       setTimeout(() => setShareToast(null), 3000);
       return;
     }
@@ -1244,22 +1293,27 @@ export function GameView({ gameId }: { gameId: string | null }) {
       return;
     }
     const shuffled = [...members].sort(() => Math.random() - 0.5);
-    const newMatches = generateMatchesByGameMode(gameModeId, shuffled);
+    const newMatches = hasSavedScore
+      ? rebuildDrawKeepingScores(gameModeId, shuffled, matches)
+      : generateMatchesByGameMode(gameModeId, shuffled);
     if (newMatches.length === 0) return;
     const inputs: Record<string, { s1: string; s2: string }> = {};
     for (const m of newMatches) {
-      inputs[m.id] = { s1: "", s2: "" };
+      inputs[m.id] = {
+        s1: m.score1 != null ? String(m.score1) : "",
+        s2: m.score2 != null ? String(m.score2) : "",
+      };
     }
-    const membersReset = members.map((m) => ({ ...m, wins: 0, losses: 0, pointDiff: 0 }));
+    const membersReset = hasSavedScore
+      ? recomputeMemberStatsFromMatches(members, newMatches)
+      : members.map((m) => ({ ...m, wins: 0, losses: 0, pointDiff: 0 }));
     const membersToSave = applyMyProfileToMembers(membersReset, myProfileMemberId, myProfileForMembers);
     setMatches(newMatches);
     setScoreInputs(inputs);
     setSelectedPlayingMatchIds([]);
     const playAt = new Date().toISOString();
     setPlayingUpdatedAt(playAt);
-    setMembers((prev) =>
-      prev.map((m) => ({ ...m, wins: 0, losses: 0, pointDiff: 0 }))
-    );
+    setMembers(membersReset);
     setRosterChangedSinceGenerate(false);
     matchGenerateDoneAtRef.current = Date.now();
     setDetailStep("score");
@@ -1279,9 +1333,10 @@ export function GameView({ gameId }: { gameId: string | null }) {
     uploadSharedGameIfNeeded(payload)
       .then((result) => applySharedWriteResult(result, payload, setLastFirestoreUploadBytes, setShareToast))
       .catch(() => {});
-  }, [effectiveGameId, gameModeId, gameName, gameSettings, members, myProfileMemberId, myInfo.name, myInfo.gender, myInfo.grade, isGameOwner, hasSavedScore]);
+  }, [effectiveGameId, gameModeId, gameName, gameSettings, members, matches, myProfileMemberId, myInfo.name, myInfo.gender, myInfo.grade, canManageGame, hasSavedScore]);
 
   const scoreLimit = Math.max(1, gameSettings.scoreLimit || 21);
+  const scoreCap = maxEnterableScore(scoreLimit);
 
   const saveResult = useCallback(
     (matchId: string) => {
@@ -1300,15 +1355,15 @@ export function GameView({ gameId }: { gameId: string | null }) {
         setTimeout(() => setShareToast(null), 3000);
         return;
       }
-      if (s1 > scoreLimit || s2 > scoreLimit) return;
-      if (effectiveGameId === null) return;
-      if (!isOnRoster) {
-        setShareToast("명단에 있어야 점수를 기록할 수 있습니다.");
+      const scoreError = matchScoreSaveError(s1, s2, scoreLimit);
+      if (scoreError) {
+        setShareToast(scoreError);
         setTimeout(() => setShareToast(null), 3000);
         return;
       }
-      if (rosterOutOfSync) {
-        setShareToast("대진을 다시 만든 뒤에 점수를 기록할 수 있습니다.");
+      if (effectiveGameId === null) return;
+      if (!isOnRoster) {
+        setShareToast("명단에 있어야 점수를 기록할 수 있습니다.");
         setTimeout(() => setShareToast(null), 3000);
         return;
       }
@@ -1316,6 +1371,11 @@ export function GameView({ gameId }: { gameId: string | null }) {
       const baseMatches = existing.matches ?? matches;
       const match = baseMatches.find((m) => m.id === matchId);
       if (!match) return;
+      if (!matchPlayersOnRoster(match, existing.members ?? members)) {
+        setShareToast("이 경기의 사람이 명단에 없습니다. 대진을 다시 만든 뒤에 점수를 기록할 수 있습니다.");
+        setTimeout(() => setShareToast(null), 3000);
+        return;
+      }
 
       saveResultCooldownUntilRef.current = Date.now() + 3000;
       const now = new Date().toISOString();
@@ -1342,6 +1402,17 @@ export function GameView({ gameId }: { gameId: string | null }) {
       setPlayingUpdatedAt(now);
       setScoreInputs((prev) => ({ ...prev, [matchId]: { s1: String(s1), s2: String(s2) } }));
       setEditingScoreMatchId(null);
+      const remainingAfterSave = nextMatches.filter((m) => !isFinishedScore(m));
+      if (remainingAfterSave.length === 0 && !rosterOutOfSyncWithDraw(existing.members ?? members, nextMatches)) {
+        setDetailStep("result");
+      } else {
+        const nextMatch = remainingAfterSave.find((m) => matchPlayersOnRoster(m, existing.members ?? members));
+        if (nextMatch) {
+          requestAnimationFrame(() => {
+            document.getElementById(`match-${nextMatch.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+          });
+        }
+      }
 
       const membersToSave = hasSavedScore
         ? nextMembers
@@ -1367,7 +1438,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
           .catch(() => {});
       }, SAVE_RESULT_FIRESTORE_DEBOUNCE_MS);
     },
-    [matches, scoreInputs, scoreLimit, myProfileMemberId, myInfo.name, myInfo.gender, myInfo.grade, effectiveGameId, gameName, gameModeId, gameSettings, members, selectedPlayingMatchIds, isOnRoster, rosterOutOfSync, hasSavedScore]
+    [matches, scoreInputs, scoreLimit, myProfileMemberId, myInfo.name, myInfo.gender, myInfo.grade, effectiveGameId, gameName, gameModeId, gameSettings, members, selectedPlayingMatchIds, isOnRoster, hasSavedScore]
   );
 
   const updateScoreInput = useCallback((matchId: string, side: "s1" | "s2", value: string) => {
@@ -1378,8 +1449,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
   }, []);
 
   const addMember = useCallback((name: string, gender: "M" | "F", grade: Grade) => {
-    if (!isGameOwner) return;
-    if (hasSavedScore) return;
+    if (!canManageGame) return;
     const trimmed = name.trim();
     if (!trimmed) return;
     const modeMax = GAME_MODES.find((m) => m.id === gameModeId)?.maxPlayers ?? 12;
@@ -1406,10 +1476,10 @@ export function GameView({ gameId }: { gameId: string | null }) {
     });
     saveGame(effectiveGameId, payload);
     /* Firestore 업로드는 디바운스 runSave에서 일괄 처리 */
-  }, [gameModeId, members, effectiveGameId, myProfileMemberId, myInfo.name, myInfo.gender, myInfo.grade, gameName, gameModeId, gameSettings, matches, selectedPlayingMatchIds, isGameOwner, hasSavedScore, gameStartMethod, signupSlots]);
+  }, [gameModeId, members, effectiveGameId, myProfileMemberId, myInfo.name, myInfo.gender, myInfo.grade, gameName, gameModeId, gameSettings, matches, selectedPlayingMatchIds, canManageGame, gameStartMethod, signupSlots]);
 
   const addFriendsToRoster = useCallback((picked: FriendPerson[]) => {
-    if (!isGameOwner || hasSavedScore) return;
+    if (!canManageGame) return;
     const modeMax = GAME_MODES.find((m) => m.id === gameModeId)?.maxPlayers ?? 12;
     const max = gameStartMethod === "signup" ? Math.min(signupSlots, modeMax) : modeMax;
     const nextMembers = [...members];
@@ -1447,13 +1517,12 @@ export function GameView({ gameId }: { gameId: string | null }) {
       clubName: gameClubName || existing.clubName,
     });
     saveGame(effectiveGameId, payload);
-  }, [isGameOwner, hasSavedScore, gameModeId, gameStartMethod, signupSlots, signupOpen, members, effectiveGameId, myProfileMemberId, myProfileForMembers, gameName, gameSettings, matches, selectedPlayingMatchIds, gameClubName]);
+  }, [canManageGame, gameModeId, gameStartMethod, signupSlots, signupOpen, members, effectiveGameId, myProfileMemberId, myProfileForMembers, gameName, gameSettings, matches, selectedPlayingMatchIds, gameClubName]);
 
   /** 프로필로 나 추가 시 사용: 나의 프로필에 내포된 UID로 연동(linkedUid) 멤버 추가 후 '나'로 설정 */
   const addMemberAsMe = useCallback((name: string, gender: "M" | "F", grade: Grade) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    if (hasSavedScore) return;
     const uid = myInfo.uid ?? getCurrentUserUid();
     const modeMax = GAME_MODES.find((m) => m.id === gameModeId)?.maxPlayers ?? 12;
     const max = gameStartMethod === "signup" ? Math.min(signupSlots, modeMax) : modeMax;
@@ -1480,14 +1549,13 @@ export function GameView({ gameId }: { gameId: string | null }) {
     });
     saveGame(effectiveGameId, payload);
     /* Firestore 업로드는 디바운스 runSave에서 일괄 처리 */
-  }, [gameModeId, myInfo.uid, members, effectiveGameId, myInfo.name, myInfo.gender, myInfo.grade, gameName, gameModeId, gameSettings, matches, selectedPlayingMatchIds, hasSavedScore, gameStartMethod, signupSlots, signupOpen]);
+  }, [gameModeId, myInfo.uid, members, effectiveGameId, myInfo.name, myInfo.gender, myInfo.grade, gameName, gameModeId, gameSettings, matches, selectedPlayingMatchIds, gameStartMethod, signupSlots, signupOpen]);
 
   const removeMember = useCallback((id: string) => {
-    if (hasSavedScore) return;
     const uid = myInfo.uid ?? getCurrentUserUid();
     const target = members.find((m) => m.id === id);
     const isSelf = Boolean(uid && target?.linkedUid && target.linkedUid === uid);
-    if (!isGameOwner && !isSelf) return;
+    if (!canManageGame && !isSelf) return;
     rosterEditCooldownUntilRef.current = Date.now() + 1500;
     const nextMembers = members.filter((m) => m.id !== id);
     setMembers(() => nextMembers);
@@ -1507,7 +1575,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
     });
     saveGame(effectiveGameId, payload);
     /* Firestore 업로드는 디바운스 runSave에서 일괄 처리 */
-  }, [members, effectiveGameId, myProfileMemberId, myInfo.name, myInfo.gender, myInfo.grade, myInfo.uid, gameName, gameModeId, gameSettings, matches, selectedPlayingMatchIds, isGameOwner, hasSavedScore]);
+  }, [members, effectiveGameId, myProfileMemberId, myInfo.name, myInfo.gender, myInfo.grade, myInfo.uid, gameName, gameModeId, gameSettings, matches, selectedPlayingMatchIds, canManageGame]);
 
   /** 경기 결과 = 경기 현황(matches)만으로 산출 */
   const ranking = useMemo(
@@ -1532,7 +1600,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
   const playingMatches = useMemo(
     () =>
       matches.filter(
-        (m) => playingMatchIdsSet.has(String(m.id)) && !isRecordedScore(m)
+        (m) => playingMatchIdsSet.has(String(m.id)) && !isFinishedScore(m)
       ),
     [matches, playingMatchIdsSet]
   );
@@ -1566,7 +1634,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
     () =>
       selectedPlayingMatchIds.some((id) => {
         const m = matches.find((x) => String(x.id) === String(id));
-        return m != null && !isRecordedScore(m);
+        return m != null && !isFinishedScore(m);
       }),
     [selectedPlayingMatchIds, matches]
   );
@@ -1574,7 +1642,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
   const playableMatches = useMemo(
     () =>
       matches.filter((m) => {
-        const isFinished = isRecordedScore(m);
+        const isFinished = isFinishedScore(m);
         if (isFinished) return false;
         if (playingMatchIdsSet.has(String(m.id))) return false;
         if (noPlayingSelected) return true; // 진행 없음 → 종료 이외 전부 가능
@@ -1600,13 +1668,13 @@ export function GameView({ gameId }: { gameId: string | null }) {
       setTimeout(() => setShareToast(null), 3000);
       return;
     }
-    if (rosterOutOfSync) {
-      setShareToast("대진을 다시 만든 뒤에 진행을 바꿀 수 있습니다.");
+    const match = matches.find((m) => m.id === matchId);
+    if (!match) return;
+    if (!matchPlayersOnRoster(match, members)) {
+      setShareToast("이 경기의 사람이 명단에 없습니다. 대진을 다시 만든 뒤에 진행을 바꿀 수 있습니다.");
       setTimeout(() => setShareToast(null), 3000);
       return;
     }
-    const match = matches.find((m) => m.id === matchId);
-    if (!match) return;
     playingSelectionCooldownUntilRef.current = Date.now() + 2000;
     setPlayingUpdatedAt(new Date().toISOString());
     const thisPlayerIds = new Set(getMatchPlayerIds(match));
@@ -1631,10 +1699,10 @@ export function GameView({ gameId }: { gameId: string | null }) {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
   };
 
-  if (!mounted) {
+  if (!mounted || !authReady) {
     return (
       <div className="min-h-screen bg-[#f3f6fb] flex items-center justify-center">
-        <div className="text-[#6e6e73] text-base font-medium">로딩 중...</div>
+        <div className="text-[#6e6e73] text-base font-medium">들어가는 중...</div>
       </div>
     );
   }
@@ -1647,9 +1715,9 @@ export function GameView({ gameId }: { gameId: string | null }) {
             <Phone size={30} strokeWidth={2.25} aria-hidden />
           </div>
           <div className="text-center space-y-1">
-            <h1 className="keep-line text-3xl font-bold text-[#1d1d1f] tracking-tight">계정 만들기</h1>
+            <h1 className="keep-line text-3xl font-bold text-[#1d1d1f] tracking-tight">{hadPhoneLogin ? "로그인" : "계정 만들기"}</h1>
             <p className="text-lg text-slate-600 leading-snug">전화번호를 넣으세요.</p>
-            <p className="text-lg text-slate-600 leading-snug">처음이면 이름을 정합니다.</p>
+            <p className="text-lg text-slate-600 leading-snug">{hadPhoneLogin ? "인증문자를 받아 들어갑니다." : "처음이면 이름을 정합니다."}</p>
           </div>
           <div className="w-full space-y-1">
             <div className="space-y-1">
@@ -1697,7 +1765,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                             setPhoneStep("idle");
                           }
                         }}
-                        className="keep-line w-full min-h-12 py-3 rounded-2xl text-lg font-semibold bg-slate-800 text-white hover:bg-slate-700 transition-colors btn-tap"
+                        className="keep-line w-full min-h-12 py-3 rounded-2xl text-lg font-semibold bg-[#0071e3] text-white hover:bg-[#0077ed] transition-colors btn-tap"
                       >
                         인증문자 보내기
                       </button>
@@ -1878,7 +1946,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
             <button
               type="button"
               onClick={() => (navView === "setting" ? setShowGameModeHelp(true) : setShowRecordHelp(true))}
-              className="icon-btn keep-line inline-flex items-center gap-1 min-h-11 px-3 rounded-full bg-[#e8eef6] text-slate-700 hover:bg-[#dce6f2] text-base font-medium transition-colors"
+              className="icon-btn keep-line inline-flex items-center gap-1 min-h-11 px-3 rounded-xl bg-[#e8eef6] text-slate-700 hover:bg-[#dce6f2] text-base font-medium transition-colors"
               aria-label="도움말"
             >
               <CircleHelp size={18} strokeWidth={2.25} aria-hidden />
@@ -1902,12 +1970,12 @@ export function GameView({ gameId }: { gameId: string | null }) {
             }}
           >
             <p className="text-base text-slate-700 leading-tight">
-              큰 버튼 하나를 누르면 경기가 열립니다. 나는 이미 들어가 있으니, 친구를 넣거나 카톡으로 보내세요. 4명이 되면 대진을 만듭니다.
+              경기를 고른 뒤 사람 모으는 방법을 고르면 경기가 열립니다. 나는 이미 들어가 있으니, 친구를 넣거나 카톡으로 보내세요. 4명이 되면 대진을 만듭니다. 와이파이 표식은 전화번호로 연동된 사람입니다. 점수는 연동된 사람만 적습니다.
             </p>
             <button
               type="button"
               onClick={() => setShowGameModeHelp(false)}
-              className="mt-1 w-full py-1 rounded-full text-base font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+              className="mt-1 w-full py-1 rounded-xl text-base font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
             >
               닫기
             </button>
@@ -1929,15 +1997,15 @@ export function GameView({ gameId }: { gameId: string | null }) {
             }}
           >
             <p className="text-base text-slate-700 leading-tight">
-              내 경기에서 카드를 누르면 이어서 할 수 있습니다. 링크를 받은 사람은 목록에 들어가고, 점수가 나기 전이면 명단에도 들어갑니다. 점수가 있으면 보기만 합니다.
+              내 경기에서 카드를 누르면 이어서 할 수 있습니다. 링크를 받은 사람은 바로 경기로 들어가고, 자리가 있으면 명단에도 들어갑니다. 점수가 난 뒤에도 연동된 사람이 명단과 대진을 관리합니다.
             </p>
             <p className="mt-0.5 text-base text-slate-500 leading-tight">
-              만든이가 경기를 삭제하면 다른 사람 목록에서도 사라집니다. 참여자가 빼기를 누르면 그 경기에서 나갑니다.
+              와이파이 표식은 계정 연동입니다. 남은 경기가 0이면 순위가 확정되고, 성적 화면을 찍어 보내면 됩니다. 만든이가 경기를 삭제하면 다른 사람 목록에서도 사라집니다. 참여자가 빼기를 누르면 그 경기에서 나갑니다.
             </p>
             <button
               type="button"
               onClick={() => setShowRecordHelp(false)}
-              className="mt-1 w-full py-1 rounded-full text-base font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+              className="mt-1 w-full py-1 rounded-xl text-base font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
             >
               닫기
             </button>
@@ -1965,7 +2033,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
               <button
                 type="button"
                 onClick={() => setShowWithdrawConfirm(false)}
-                className="flex-1 py-1 rounded-full text-base font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+                className="flex-1 py-1 rounded-xl text-base font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
               >
                 취소
               </button>
@@ -1999,7 +2067,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                   setShareToast("계정을 탈퇴했습니다.");
                   setTimeout(() => setShareToast(null), 3000);
                 }}
-                className="flex-1 py-1 rounded-full text-base font-medium bg-red-600 text-white hover:bg-red-700 transition-colors"
+                className="flex-1 py-1 rounded-xl text-base font-medium bg-red-600 text-white hover:bg-red-700 transition-colors"
               >
                 탈퇴
               </button>
@@ -2019,12 +2087,15 @@ export function GameView({ gameId }: { gameId: string | null }) {
         <div key={`setting-${settingRefreshKey}`} className="space-y-1 pt-1 animate-panel-enter">
         <section id="section-info" className="scroll-mt-1">
           {(() => {
-            const uid = myInfo.uid ?? getCurrentUserUid();
-            const draftId = loadGameList().find((id) => {
-              const data = loadGame(id);
-              return Boolean(uid && data.createdByUid === uid && (data.matches ?? []).length === 0 && !gameHasRecordedScore(data.matches));
-            });
+            const draftId = pickCurrentActionGameId(loadGameList(), loadGame);
             if (!draftId) return null;
+            const draftStage = gameStage(loadGame(draftId));
+            const resumeLabel =
+              draftStage === "사람 모으는 중"
+                ? "진행 중인 경기가 있습니다. 이어서 모으세요."
+                : draftStage === "대진 다시 필요"
+                  ? "대진을 다시 만들어야 하는 경기가 있습니다."
+                  : "진행 중인 경기가 있습니다. 이어서 하세요.";
             return (
               <button
                 type="button"
@@ -2034,18 +2105,20 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 }}
                 className="w-full mb-2 px-3 py-3 rounded-2xl bg-[#fff6e8] text-left text-base text-amber-900 btn-tap leading-snug"
               >
-                진행 중인 경기가 있습니다. 이어서 모으세요.
+                {resumeLabel}
               </button>
             );
           })()}
           <CreateFormatCatalog
             disabled={!isOnline}
-            onStartCourt={() => addGameToRecord(GAME_MODES[0].id, "court")}
-            onStartPaste={() => {
-              setPasteModeId(GAME_MODES[0].id);
-              setPasteText("");
+            onSelectGame={(modeId) => {
+              const mode = FORMAT_CATALOG.find((m) => m.id === modeId) ?? GAME_MODES.find((m) => m.id === modeId);
+              if (!mode || mode.ready !== true) {
+                setFormatIntroId(modeId);
+                return;
+              }
+              setStartMethodModeId(mode.id);
             }}
-            onStartSignup={() => addGameToRecord(GAME_MODES[0].id, "signup")}
           />
         </section>
         </div>
@@ -2058,11 +2131,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
             void listRefreshKey;
             const gameIds = loadGameList();
             const uid = myInfo.uid ?? getCurrentUserUid();
-            const sortedIds = [...gameIds].sort((a, b) => {
-              const tA = loadGame(a).createdAt ?? "";
-              const tB = loadGame(b).createdAt ?? "";
-              return tB.localeCompare(tA);
-            }).filter((id) => {
+            const sortedIds = sortGameIdsForList(gameIds, loadGame).filter((id) => {
               if (listFilter === "all") return true;
               const data = loadGame(id);
               const madeByMe = Boolean(uid && data.createdByUid && uid === data.createdByUid);
@@ -2074,7 +2143,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 <button
                   type="button"
                   onClick={() => setNavView("setting")}
-                  className="keep-line w-full py-2 rounded-full text-lg font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed] transition-colors btn-tap"
+                  className="keep-line w-full py-2 rounded-xl text-lg font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed] transition-colors btn-tap"
                 >
                   경기 만들기
                 </button>
@@ -2117,6 +2186,44 @@ export function GameView({ gameId }: { gameId: string | null }) {
               </div>
             ) : (
             <>
+            <div className="mb-2 px-0 space-y-1">
+              <button
+                type="button"
+                onClick={() => setJoinLinkOpen((open) => !open)}
+                className="w-full min-h-12 py-3 rounded-2xl text-lg font-semibold text-[#0071e3] bg-white border-2 border-[#0071e3] hover:bg-[#0071e3]/5 btn-tap"
+              >
+                받은 링크로 들어가기
+              </button>
+              {joinLinkOpen && (
+                <div className="space-y-1">
+                  <input
+                    type="text"
+                    value={joinLinkInput}
+                    onChange={(e) => setJoinLinkInput(e.target.value)}
+                    placeholder="받은 링크를 붙여 넣으세요"
+                    className="w-full min-h-12 py-2 px-3 text-lg rounded-2xl border border-[#d2d2d7] bg-white"
+                    aria-label="받은 링크"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const share = parseShareParam(joinLinkInput);
+                      if (!share) {
+                        setShareToast("받은 링크를 붙여 넣어 주세요.");
+                        setTimeout(() => setShareToast(null), 3000);
+                        return;
+                      }
+                      setJoinLinkOpen(false);
+                      setJoinLinkInput("");
+                      processShareAndOpenDetail(share);
+                    }}
+                    className="w-full min-h-12 py-3 rounded-2xl text-lg font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed] btn-tap"
+                  >
+                    들어가기
+                  </button>
+                </div>
+              )}
+            </div>
             <div className="mb-2 grid grid-cols-3 gap-1 rounded-2xl bg-white border border-[#d7e0ec] p-1">
               {([
                 { id: "all" as const, label: "전체" },
@@ -2142,25 +2249,8 @@ export function GameView({ gameId }: { gameId: string | null }) {
               {sortedIds.map((id, index) => {
                 const data = loadGame(id);
                 const mode = data.gameMode ? GAME_MODES.find((m) => m.id === data.gameMode) : null;
-                const modeLabel = mode?.label ?? data.gameMode ?? "경기";
-                const hasCustomName = typeof data.gameName === "string" && data.gameName.trim();
-                const titleLabel = hasCustomName ? data.gameName!.trim().replace(/_/g, " ") : "";
-                const creatorName = data.createdBy ? data.members.find((m) => m.id === data.createdBy)?.name : null;
-                const creatorDisplay = creatorName ?? data.createdByName ?? "알 수 없음";
-                const hasMatches = data.matches.length > 0;
-                const completedCount = data.matches.filter((m) => isRecordedScore(m)).length;
-                const allDone = hasMatches && completedCount === data.matches.length;
-                const rosterOut = rosterOutOfSyncWithDraw(data.members ?? [], data.matches ?? []);
-                const currentStage =
-                  !hasMatches
-                    ? "사람 모으는 중"
-                    : rosterOut
-                      ? "대진 다시 필요"
-                      : completedCount === 0
-                        ? "대진 있음"
-                        : allDone
-                          ? "끝"
-                          : "점수 적는 중";
+                const titleLabel = gameListTitle(data);
+                const currentStage = gameStage(data);
                 const isMenuOpen = listMenuOpenId === id;
                 const staggerClass = ["animate-stagger-1", "animate-stagger-2", "animate-stagger-3", "animate-stagger-4", "animate-stagger-5", "animate-stagger-6", "animate-stagger-7", "animate-stagger-8", "animate-stagger-9", "animate-stagger-10", "animate-stagger-11", "animate-stagger-12"][index % 12];
                 return (
@@ -2175,35 +2265,16 @@ export function GameView({ gameId }: { gameId: string | null }) {
                     >
                       <div className="flex items-center gap-3">
                         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#e8f1ff] text-[#0071e3]">
-                          <Users size={20} strokeWidth={2.25} aria-hidden />
+                          <FormatModeIcon modeId={mode?.id ?? data.gameMode ?? "individual"} size={28} />
                         </span>
                         <div className="min-w-0 flex-1">
-                          <p className="min-w-0 font-semibold text-slate-900 truncate text-lg leading-tight" title={titleLabel || modeLabel}>{titleLabel || modeLabel}</p>
+                          <p className="min-w-0 font-semibold text-slate-900 truncate text-lg leading-tight" title={titleLabel}>{titleLabel}</p>
                           <p className="mt-0.5 flex items-center gap-1 text-base text-slate-700">
                             <CalendarDays size={15} strokeWidth={2.25} className="shrink-0" aria-hidden />
-                            <span className="truncate">
-                              {(() => {
-                                const gs = data.gameSettings;
-                                const date = gs?.date?.trim();
-                                const time = gs?.time?.trim();
-                                const loc = gs?.location?.trim();
-                                const parts: string[] = [];
-                                if (date) {
-                                  try {
-                                    const [, m, d] = date.split("-");
-                                    if (m && d) parts.push(`${parseInt(m, 10)}월 ${parseInt(d, 10)}일`);
-                                  } catch {
-                                    parts.push(date);
-                                  }
-                                }
-                                if (time) parts.push(time);
-                                if (loc) parts.push(loc);
-                                return parts.length > 0 ? parts.join(" · ") : "날짜 미정";
-                              })()}
-                            </span>
+                            <span className="truncate">{data.gameName?.trim() ? formatGameWhen(data) : (mode?.label ?? "경기")}</span>
                           </p>
                           <p className="mt-0.5">
-                            <span className={`keep-line inline-flex rounded-full px-2 py-0.5 text-base font-semibold ${
+                            <span className={`keep-line inline-flex rounded-xl px-2 py-0.5 text-base font-semibold ${
                               currentStage === "끝"
                                 ? "bg-slate-100 text-slate-700"
                                 : currentStage === "점수 적는 중"
@@ -2219,7 +2290,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                               const madeByMe = Boolean(uid && data.createdByUid && uid === data.createdByUid);
                               const onRoster = Boolean(uid && data.members.some((m) => m.linkedUid === uid));
                               const relation = madeByMe ? "내가 만듦" : onRoster ? "참여 중" : "보기만";
-                              return `${data.members.length}명 · ${relation}`;
+                              return `${gameListMeta(data)} · ${relation}`;
                             })()}
                           </p>
                         </div>
@@ -2264,44 +2335,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 );
               })}
             </ul>
-            <div className="px-2 pt-1 space-y-1">
-              <button
-                type="button"
-                onClick={() => setJoinLinkOpen((open) => !open)}
-                className="w-full min-h-12 py-3 rounded-2xl text-lg font-semibold text-[#0071e3] bg-white border-2 border-[#0071e3] hover:bg-[#0071e3]/5 btn-tap"
-              >
-                받은 링크로 들어가기
-              </button>
-              {joinLinkOpen && (
-                <div className="space-y-1">
-                  <input
-                    type="text"
-                    value={joinLinkInput}
-                    onChange={(e) => setJoinLinkInput(e.target.value)}
-                    placeholder="받은 링크를 붙여 넣으세요"
-                    className="w-full min-h-12 py-2 px-3 text-lg rounded-2xl border border-[#d2d2d7] bg-white"
-                    aria-label="받은 링크"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const id = parseShareParam(joinLinkInput);
-                      if (!id) {
-                        setShareToast("받은 링크를 붙여 넣어 주세요.");
-                        setTimeout(() => setShareToast(null), 3000);
-                        return;
-                      }
-                      setJoinLinkOpen(false);
-                      setJoinLinkInput("");
-                      processShareAndOpenDetail(id);
-                    }}
-                    className="w-full min-h-12 py-3 rounded-2xl text-lg font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed] btn-tap"
-                  >
-                    들어가기
-                  </button>
-                </div>
-              )}
-            </div>
             </>
             );
           })()}
@@ -2391,20 +2424,16 @@ export function GameView({ gameId }: { gameId: string | null }) {
                   setShareToast("저장되었습니다. 네트워크 연결 후 동기화됩니다.");
                   setTimeout(() => setShareToast(null), 3000);
                 }
-                setRecordDetailClosing(true);
-                setTimeout(() => {
-                  setSelectedGameId(null);
-                  setRecordDetailClosing(false);
-                }, 250);
+                setSelectedGameId(null);
+                setRecordDetailClosing(false);
               }}
-              disabled={recordDetailClosing}
-              className="keep-line inline-flex items-center gap-1 min-h-12 py-2 text-lg font-medium text-[#0071e3] hover:underline disabled:opacity-70 disabled:pointer-events-none"
+              className="keep-line inline-flex items-center gap-1 min-h-12 py-2 text-lg font-medium text-[#0071e3] hover:underline"
             >
               <ChevronLeft size={20} strokeWidth={2.25} aria-hidden />
               내 경기
             </button>
             <p className="min-w-0 flex-1 truncate text-right text-base font-semibold text-slate-800 pr-1">
-              {gameName.trim() || gameMode.label}
+              {gameName.trim() || gameListTitle({ gameName, gameMode: gameModeId, gameSettings })}
             </p>
           </div>
           <div className="flex items-center justify-around px-1 py-1">
@@ -2431,14 +2460,17 @@ export function GameView({ gameId }: { gameId: string | null }) {
           </div>
 
           {detailStep === "people" && (
-          <>
+          <div className="flex flex-col">
+          {rankingConfirmed && (
+            <p className="mt-1 px-1 text-base text-slate-600">순위가 확정되었습니다. 명단을 고치려면 아래를 여세요.</p>
+          )}
           {/* 경기 요약 카드 */}
-          <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden mt-1 card-app">
-            <div className="px-4 py-3 border-b border-[#e8eef6] flex items-center justify-between gap-2">
+          <details className={`rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden mt-1 card-app ${rankingConfirmed ? "order-3" : "order-2"}`}>
+            <summary className="px-4 py-3 flex items-center justify-between gap-2 cursor-pointer">
               <h3 className="text-xl font-semibold text-slate-900 leading-tight">경기 정보</h3>
-              {!(matches.length > 0 && matches.every((m) => isRecordedScore(m))) && !isGameSummaryEditable && <span className="keep-line text-base text-slate-500">만든이만 수정</span>}
-            </div>
-            {matches.length > 0 && matches.every((m) => isRecordedScore(m)) ? (
+              {!(matches.length > 0 && matches.every((m) => isFinishedScore(m))) && !isGameSummaryEditable && <span className="keep-line text-base text-slate-500">만든이만 수정</span>}
+            </summary>
+            {matches.length > 0 && matches.every((m) => isFinishedScore(m)) ? (
             <div className="px-4 py-3 space-y-1">
               <p className="text-lg font-semibold text-slate-900">{gameName.trim() || gameMode.label}</p>
               <p className="text-base text-slate-700">
@@ -2566,24 +2598,22 @@ export function GameView({ gameId }: { gameId: string | null }) {
               </label>
             </div>
             )}
-          </div>
+          </details>
 
           {/* 경기 명단 카드 - 报名名单 스타일 */}
-          <div id="section-members" className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden mt-1 scroll-mt-1 card-app">
+          <div id="section-members" className={`rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden mt-1 scroll-mt-1 card-app ${rankingConfirmed ? "order-2" : "order-1"}`}>
             <div className="px-4 py-3 border-b border-[#e8eef6] flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-xl font-semibold text-slate-800">참가 명단</h3>
                 <p className="text-base text-slate-600 mt-1 leading-snug">
-                  {hasSavedScore
-                    ? "점수가 있으면 명단을 바꾸지 않습니다."
-                    : gameStartMethod === "signup"
+                  {gameStartMethod === "signup"
                       ? (signupOpen ? "빈 자리를 눌러 참가합니다." : "신청이 멈춰 있습니다.")
                       : matches.length > 0
-                        ? "점수가 나기 전에는 명단을 바꿀 수 있습니다. 바뀌면 대진을 다시 만드세요."
+                        ? "연동된 사람이 명단을 바꿀 수 있습니다. 바뀌면 대진을 다시 만드세요."
                         : "나는 이미 들어가 있습니다. 친구나 이름으로 사람을 더 넣으세요."}
                 </p>
               </div>
-              <span className="shrink-0 px-3 py-1 rounded-full text-lg font-medium bg-slate-100 text-slate-700 border border-slate-200">
+              <span className="shrink-0 px-3 py-1 rounded-xl text-lg font-medium bg-slate-100 text-slate-700 border border-slate-200">
                 {gameStartMethod === "signup" ? `${members.length}/${signupSlots}` : `${members.length}명`}
               </span>
             </div>
@@ -2597,11 +2627,12 @@ export function GameView({ gameId }: { gameId: string | null }) {
                     gender={m.gender}
                     grade={m.grade}
                     size={64}
+                    linked={Boolean(m.linkedUid)}
                   />
                   <div className="min-w-0 flex-1">
                     <p className="text-lg font-medium text-slate-800 truncate">{m.name}</p>
                   </div>
-                  {!hasSavedScore && (isGameOwner || Boolean((myInfo.uid ?? getCurrentUserUid()) && m.linkedUid && (myInfo.uid ?? getCurrentUserUid()) === m.linkedUid)) ? (
+                  {(!rankingConfirmed || finishedRosterOpen) && (canManageGame || Boolean((myInfo.uid ?? getCurrentUserUid()) && m.linkedUid && (myInfo.uid ?? getCurrentUserUid()) === m.linkedUid)) ? (
                     <button
                       type="button"
                       onClick={() => removeMember(m.id)}
@@ -2620,16 +2651,16 @@ export function GameView({ gameId }: { gameId: string | null }) {
                   <button
                     key={slot}
                     type="button"
-                    disabled={hasSavedScore || !signupOpen}
+                    disabled={!signupOpen}
                     onClick={() => {
-                      if (!isOnRoster && !hasSavedScore && signupOpen) {
+                      if (!isOnRoster && signupOpen) {
                         const name = myInfo.name?.trim();
                         if (!name) return;
                         addMemberAsMe(name, myInfo.gender ?? "M", myInfo.grade ?? "D");
                         if (effectiveGameId != null) enrollGameInMyList(effectiveGameId);
                         return;
                       }
-                      if (isGameOwner && !hasSavedScore) setFriendPickerOpen(true);
+                      if (canManageGame) setFriendPickerOpen(true);
                     }}
                     className="w-full min-h-12 py-3 rounded-2xl border-2 border-dashed border-slate-300 text-lg text-slate-600 btn-tap disabled:opacity-60"
                   >
@@ -2638,7 +2669,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 ))}
               </div>
             )}
-            {isGameOwner && gameStartMethod === "signup" && !hasSavedScore && (
+            {canManageGame && gameStartMethod === "signup" && (
               <div className="border-t border-[#e8eef6] px-2 py-1 flex gap-2">
                 <button
                   type="button"
@@ -2663,7 +2694,18 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 </button>
               </div>
             )}
-            {isGameOwner && !hasSavedScore && (
+            {rankingConfirmed && !finishedRosterOpen && canManageGame && (
+              <div className="border-t border-[#e8eef6] px-2 py-2">
+                <button
+                  type="button"
+                  onClick={() => setFinishedRosterOpen(true)}
+                  className="w-full min-h-12 py-3 rounded-2xl text-lg font-semibold text-[#0071e3] bg-white border-2 border-[#0071e3] btn-tap"
+                >
+                  명단 고치기
+                </button>
+              </div>
+            )}
+            {canManageGame && (!rankingConfirmed || finishedRosterOpen) && (
             <div className="border-t border-[#e8eef6] px-2 py-1 space-y-1">
               <button
                 type="button"
@@ -2715,7 +2757,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
             </div>
             )}
             <div className="border-t border-[#e8eef6] px-2 py-1 space-y-1">
-              {!isOnRoster && !hasSavedScore && (
+              {!isOnRoster && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -2754,7 +2796,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 type="button"
                 onClick={() => handleShareCard(effectiveGameId)}
                 className={`w-full min-h-12 py-3 rounded-2xl text-lg font-semibold btn-tap ${
-                  isGameOwner && matches.length === 0 && members.length >= gameMode.minPlayers && members.length <= gameMode.maxPlayers && !hasSavedScore
+                  canManageGame && matches.length === 0 && members.length >= gameMode.minPlayers && members.length <= gameMode.maxPlayers
                     ? "text-[#0071e3] bg-white border-2 border-[#0071e3]"
                     : "text-white bg-[#0071e3] hover:bg-[#0077ed]"
                 }`}
@@ -2762,20 +2804,18 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 카톡으로 보내기
               </button>
               )}
-              {isGameOwner && matches.length === 0 && (
+              {canManageGame && matches.length === 0 && members.length >= gameMode.minPlayers && members.length <= gameMode.maxPlayers && (
+                <p className="text-base text-slate-700 text-center">{gameMode.minPlayers}명이 모였습니다. 대진 만들기를 누르세요.</p>
+              )}
+              {canManageGame && matches.length === 0 && (
               <button
                 type="button"
-                disabled={members.length < gameMode.minPlayers || members.length > gameMode.maxPlayers || hasSavedScore}
+                disabled={members.length < gameMode.minPlayers || members.length > gameMode.maxPlayers}
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
                   if (members.length < gameMode.minPlayers || members.length > gameMode.maxPlayers) {
                     setShareToast(`인원은 ${gameMode.minPlayers}~${gameMode.maxPlayers}명이어야 합니다.`);
-                    setTimeout(() => setShareToast(null), 3000);
-                    return;
-                  }
-                  if (hasSavedScore) {
-                    setShareToast("점수가 있으면 명단과 대진을 바꾸지 않습니다.");
                     setTimeout(() => setShareToast(null), 3000);
                     return;
                   }
@@ -2786,15 +2826,15 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 대진 만들기
               </button>
               )}
-              {rosterOutOfSync && !hasSavedScore && matches.length > 0 && (
-                <p className="text-base text-amber-800 text-center">{rosterNeedsRedrawMessage(members.length, gameMode.minPlayers, gameMode.maxPlayers)}</p>
+              {rosterOutOfSync && matches.length > 0 && (
+                <p className="text-base text-amber-800 text-center">{rosterNeedsRedrawMessage(members.length, gameMode.minPlayers, gameMode.maxPlayers, remainingGames)}</p>
               )}
-              {isGameOwner && rosterOutOfSync && !hasSavedScore && matches.length > 0 && (
+              {canManageGame && rosterOutOfSync && matches.length > 0 && (
                 <button
                   type="button"
                   disabled={members.length < gameMode.minPlayers || members.length > gameMode.maxPlayers}
                   onClick={() => setShowRegenerateConfirm(true)}
-                  className="w-full py-2 rounded-full text-lg font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed] btn-tap disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed"
+                  className="w-full py-2 rounded-xl text-lg font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed] btn-tap disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed"
                 >
                   대진 다시 만들기
                 </button>
@@ -2807,29 +2847,29 @@ export function GameView({ gameId }: { gameId: string | null }) {
               )}
             </div>
           </div>
-          </>
+          </div>
           )}
 
           {detailStep === "draw" && (
           <>
-          {isGameOwner && rosterOutOfSync && !hasSavedScore && matches.length > 0 && (
+          {canManageGame && rosterOutOfSync && matches.length > 0 && (
             <div className="rounded-3xl bg-amber-50 border border-amber-200 px-3 py-1 space-y-1">
-              <p className="text-base text-amber-900 text-center">{rosterNeedsRedrawMessage(members.length, gameMode.minPlayers, gameMode.maxPlayers)}</p>
+              <p className="text-base text-amber-900 text-center">{rosterNeedsRedrawMessage(members.length, gameMode.minPlayers, gameMode.maxPlayers, remainingGames)}</p>
               <button
                 type="button"
                 disabled={members.length < gameMode.minPlayers || members.length > gameMode.maxPlayers}
                 onClick={() => setShowRegenerateConfirm(true)}
-                className="w-full py-2 rounded-full text-lg font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed] btn-tap disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed"
+                className="w-full py-2 rounded-xl text-lg font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed] btn-tap disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed"
               >
                 대진 다시 만들기
               </button>
             </div>
           )}
-          {isGameOwner && matches.length > 0 && !rosterOutOfSync && !hasSavedScore && rosterChangedSinceGenerate && (
+          {canManageGame && matches.length > 0 && !rosterOutOfSync && !hasSavedScore && rosterChangedSinceGenerate && (
             <button
               type="button"
               onClick={() => setShowRegenerateConfirm(true)}
-              className="w-full py-2 rounded-full text-lg font-semibold text-[#0071e3] bg-white border-2 border-[#0071e3] btn-tap"
+              className="w-full py-2 rounded-xl text-lg font-semibold text-[#0071e3] bg-white border-2 border-[#0071e3] btn-tap"
             >
               대진 다시 만들기
             </button>
@@ -2843,9 +2883,9 @@ export function GameView({ gameId }: { gameId: string | null }) {
           {(detailStep === "draw" || detailStep === "score") && matches.length > 0 && (
           <>
           {detailStep === "score" && rosterOutOfSync && (
-            <p className="text-base text-amber-800 text-center px-2 py-0.5">{rosterNeedsRedrawMessage(members.length, gameMode.minPlayers, gameMode.maxPlayers)}</p>
+            <p className="text-base text-amber-800 text-center px-2 py-0.5">{rosterNeedsRedrawMessage(members.length, gameMode.minPlayers, gameMode.maxPlayers, remainingGames)}</p>
           )}
-          {detailStep === "score" && !isOnRoster && !rosterOutOfSync && (
+          {detailStep === "score" && !isOnRoster && (
             <p className="text-base text-slate-600 text-center px-2 py-0.5">명단에 있어야 점수를 적을 수 있습니다.</p>
           )}
           {/* 매치 목록 - 1줄씩 */}
@@ -2863,7 +2903,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                     ids.add(m.team2.players[1].id);
                   });
                   const memberCount = ids.size;
-                  const completedCount = matches.filter((m) => isRecordedScore(m)).length;
+                  const completedCount = matches.filter((m) => isFinishedScore(m)).length;
                   const ongoingCount = playingMatches.length;
                   const waitingCount = matches.length - completedCount - ongoingCount;
                   return (
@@ -2885,21 +2925,22 @@ export function GameView({ gameId }: { gameId: string | null }) {
               </div>
               <div className="space-y-2">
                 {matches.map((m, index) => {
-                  const isDone = isRecordedScore(m);
+                  const isDone = isFinishedScore(m);
                   const isCurrent = !isDone && playingMatchIdsSet.has(String(m.id));
                   const isPlayable =
                     !isDone &&
                     !isCurrent &&
                     playableMatchIdsSet.has(String(m.id));
                   const statusLabel = isDone ? "끝" : isCurrent ? "치는 중" : isPlayable ? "칠 수 있음" : "기다림";
-                  const canSelect = detailStep === "score" && !isDone && canRecordScores;
+                  const canRecordThis = canRecordScores && matchPlayersOnRoster(m, members);
+                  const canSelect = detailStep === "score" && !isDone && canRecordThis;
                   const history = m.savedHistory && m.savedHistory.length > 0 ? m.savedHistory : (m.savedAt ? [{ at: m.savedAt, by: m.savedBy ?? "", savedByName: null }] : []);
                   const lastSaved = history.length > 0 ? history[history.length - 1] : null;
                   const savedByName = lastSaved?.savedByName ?? (lastSaved?.by ? members.find((p) => p.id === lastSaved.by)?.name : null);
                   const savedAtStr = lastSaved ? formatSavedAt(lastSaved.at) : "";
                   return (
+                    <div key={m.id} id={`match-${m.id}`}>
                     <ScoreMatchCard
-                      key={m.id}
                       index={index}
                       team1={m.team1.players}
                       team2={m.team2.players}
@@ -2910,12 +2951,13 @@ export function GameView({ gameId }: { gameId: string | null }) {
                       isPlayable={isPlayable}
                       statusLabel={statusLabel}
                       canSelect={canSelect}
-                      canRecordScores={canRecordScores}
+                      canRecordScores={canRecordThis}
                       showScoreActions={detailStep === "score"}
                       editing={editingScoreMatchId === m.id}
                       input1={scoreInputs[m.id]?.s1 ?? (m.score1 != null ? String(m.score1) : "")}
                       input2={scoreInputs[m.id]?.s2 ?? (m.score2 != null ? String(m.score2) : "")}
                       scoreLimit={scoreLimit}
+                      scoreCap={scoreCap}
                       highlightMemberId={highlightMemberId}
                       myUid={myInfo.uid ?? getCurrentUserUid()}
                       myPhotoUrl={myInfo.profileImageUrl}
@@ -2952,6 +2994,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                       onSave={() => saveResult(m.id)}
                       onToggleHistory={() => setHistoryMatchId((prev) => (prev === m.id ? null : m.id))}
                     />
+                    </div>
                   );
                 })}
               </div>
@@ -2962,7 +3005,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
           )}
 
         {detailStep === "result" && matches.length === 0 && (
-          <p className="text-base text-slate-500 text-center px-2 py-3">아직 경기 성적이 없습니다.</p>
+          <p className="text-base text-slate-500 text-center px-2 py-3">대진을 만든 뒤 점수를 적으면 순위가 나옵니다.</p>
         )}
         {detailStep === "result" && matches.length > 0 && (
         <>
@@ -2972,6 +3015,14 @@ export function GameView({ gameId }: { gameId: string | null }) {
             <div className="px-3 py-2 border-b border-[#d7e0ec]">
               <h3 className="text-lg font-semibold text-slate-900">경기 결과</h3>
               <p className="text-base text-slate-600 mt-1">이긴 횟수가 많은 사람이 위에 있습니다. 같으면 점수 차이, 그다음 급수로 정합니다.</p>
+              {rankingConfirmed ? (
+                <p className="text-base font-semibold text-slate-800 mt-1">순위 확정 · 남은 경기 0</p>
+              ) : (
+                <p className="text-base text-slate-600 mt-1">남은 경기 {remainingGames} · 순위는 아직 확정 전입니다.</p>
+              )}
+              {rosterOutOfSync && (
+                <p className="text-base text-amber-800 mt-1">{rosterNeedsRedrawMessage(members.length, gameMode.minPlayers, gameMode.maxPlayers, remainingGames)}</p>
+              )}
             </div>
             {matches.length === 0 ? (
               <p className="px-2 py-1 text-base text-slate-500 text-center">점수를 적으면 여기에 순위가 나옵니다.</p>
@@ -3036,6 +3087,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                       gender={m.gender}
                       grade={m.grade}
                       size={60}
+                      linked={Boolean(m.linkedUid)}
                     />
                     <div className="min-w-0 flex-1">
                       <p className="keep-line truncate text-lg font-medium text-slate-800">{m.name}</p>
@@ -3050,6 +3102,17 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 );
               })}
             </ul>
+            )}
+            {rankingConfirmed && effectiveGameId != null && (
+              <div className="px-3 py-3 border-t border-[#d7e0ec]">
+                <button
+                  type="button"
+                  onClick={() => handleShareCard(effectiveGameId)}
+                  className="w-full min-h-12 py-3 rounded-2xl text-lg font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed] btn-tap"
+                >
+                  카톡으로 보내기
+                </button>
+              </div>
             )}
           </div>
         </section>
@@ -3070,7 +3133,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
             {loginGatePassed && (
               <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
                 <div className="px-3 py-3 flex items-center gap-3">
-                  <ProfileAvatar url={myInfo.profileImageUrl} name={myInfo.name} gender={myInfo.gender} grade={myInfo.grade ?? "D"} size={80} />
+                  <ProfileAvatar url={myInfo.profileImageUrl} name={myInfo.name} gender={myInfo.gender} grade={myInfo.grade ?? "D"} size={80} linked />
                   <div className="min-w-0 flex-1">
                     <p className="text-base text-slate-600">전화번호 로그인</p>
                     <p className="text-lg font-semibold text-slate-900 truncate">{myInfo.name || "이름 없음"}</p>
@@ -3132,9 +3195,11 @@ export function GameView({ gameId }: { gameId: string | null }) {
               <ul className="px-3 pb-3 text-base text-slate-700 leading-snug list-disc pl-8 space-y-1">
                 <li>전화번호로 계정을 만들고, 이름만 정하면 됩니다.</li>
                 <li>나에서 친구를 모아 두면, 경기에서 바로 넣습니다.</li>
-                <li>경기 만들기에서 큰 버튼을 누르면 경기가 열립니다.</li>
+                <li>경기 만들기에서 경기를 고르고, 사람 모으는 방법을 고릅니다.</li>
                 <li>사람에서 친구를 모으고, 4명이 되면 대진을 만듭니다.</li>
-                <li>점수에서 점수를 적고, 성적에서 순위를 봅니다.</li>
+                <li>와이파이 표식은 전화번호로 연동된 사람입니다. 점수는 연동된 사람만 적습니다.</li>
+                <li>점수에서 점수를 적고, 남은 경기가 0이면 순위가 확정됩니다.</li>
+                <li>순위가 확정되면 성적 화면을 찍거나 카톡으로 보내면 됩니다.</li>
               </ul>
             </details>
 
@@ -3185,15 +3250,10 @@ export function GameView({ gameId }: { gameId: string | null }) {
             <button
               type="button"
               onClick={() => {
-                if (profileEditClosing) return;
-                setProfileEditClosing(true);
-                setTimeout(() => {
-                  setProfileEditOpen(false);
-                  setProfileEditClosing(false);
-                }, 250);
+                setProfileEditOpen(false);
+                setProfileEditClosing(false);
               }}
-              disabled={profileEditClosing}
-              className="keep-line flex items-center gap-1 px-2 py-1 rounded-full text-base font-medium text-slate-700 hover:bg-slate-100 transition-colors btn-tap disabled:opacity-70 disabled:pointer-events-none"
+              className="keep-line flex items-center gap-1 px-2 py-1 rounded-xl text-base font-medium text-slate-700 hover:bg-slate-100 transition-colors btn-tap"
               aria-label="뒤로가기"
             >
               <ChevronLeft size={18} strokeWidth={2.25} aria-hidden />
@@ -3242,6 +3302,9 @@ export function GameView({ gameId }: { gameId: string | null }) {
               setTimeout(() => setShareToast(null), 3000);
               return;
             }
+            setStartMethodModeId(null);
+            setPasteModeId(null);
+            setFormatIntroId(null);
             setNavView("setting");
           }}
           className={`flex flex-1 flex-col items-center gap-0.5 py-1 px-1 min-w-0 min-h-14 nav-tab btn-tap ${!isProfileComplete ? "opacity-60 text-[#9ca3af]" : ""} ${navView === "setting" ? "text-[#0071e3] font-semibold" : "text-[#6e6e73]"}`}
@@ -3260,6 +3323,9 @@ export function GameView({ gameId }: { gameId: string | null }) {
               setTimeout(() => setShareToast(null), 3000);
               return;
             }
+            setStartMethodModeId(null);
+            setPasteModeId(null);
+            setFormatIntroId(null);
             setNavView("record");
             setSelectedGameId(null);
           }}
@@ -3272,7 +3338,12 @@ export function GameView({ gameId }: { gameId: string | null }) {
         </button>
         <button
           type="button"
-          onClick={() => setNavView("myinfo")}
+          onClick={() => {
+            setStartMethodModeId(null);
+            setPasteModeId(null);
+            setFormatIntroId(null);
+            setNavView("myinfo");
+          }}
           className={`relative flex flex-1 flex-col items-center gap-0.5 py-1 px-1 min-w-0 min-h-14 nav-tab btn-tap ${navView === "myinfo" ? "text-[#0071e3] font-semibold" : "text-[#6e6e73]"}`}
         >
           <span className={`flex h-9 w-14 items-center justify-center rounded-2xl ${navView === "myinfo" ? "bg-[#e8f1ff]" : ""}`}>
@@ -3323,7 +3394,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
               ) : (
                 <p className="text-base text-slate-500">이 방식은 준비 중입니다.</p>
               )}
-              <button type="button" onClick={() => setFormatExampleId(null)} className="w-full py-1 rounded-full text-base font-medium bg-slate-100 text-slate-700">닫기</button>
+              <button type="button" onClick={() => setFormatExampleId(null)} className="w-full py-1 rounded-xl text-base font-medium bg-slate-100 text-slate-700">닫기</button>
             </div>
           </div>
         );
@@ -3339,7 +3410,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                   ? "파트너와 상대를 경기마다 바꿔 가며, 참가자는 모두 같은 경기 수로 진행합니다. 만든 뒤 사람을 모으고, 인원이 되면 대진을 만듭니다."
                   : "이 방식은 준비 중입니다. 지금은 다인 순환전으로 경기를 만들 수 있습니다."}
               </p>
-              <button type="button" onClick={() => setFormatIntroId(null)} className="w-full py-1 rounded-full text-base font-medium bg-slate-100 text-slate-700">닫기</button>
+              <button type="button" onClick={() => setFormatIntroId(null)} className="w-full py-1 rounded-xl text-base font-medium bg-slate-100 text-slate-700">닫기</button>
             </div>
           </div>
         );
@@ -3360,11 +3431,11 @@ export function GameView({ gameId }: { gameId: string | null }) {
               type="button"
               disabled={!isOnline}
               onClick={() => addGameToRecord(pasteModeId, "paste", parseRosterText(pasteText))}
-              className="w-full py-2 rounded-full text-base font-semibold text-white bg-[#0071e3] btn-tap"
+              className="w-full py-2 rounded-xl text-base font-semibold text-white bg-[#0071e3] btn-tap"
             >
               이 명단으로 만들기
             </button>
-            <button type="button" onClick={() => setPasteModeId(null)} className="w-full py-1 rounded-full text-base bg-slate-100 text-slate-700">닫기</button>
+            <button type="button" onClick={() => setPasteModeId(null)} className="w-full py-1 rounded-xl text-base bg-slate-100 text-slate-700">닫기</button>
           </div>
         </div>
       )}
@@ -3383,7 +3454,10 @@ export function GameView({ gameId }: { gameId: string | null }) {
       {startMethodModeId && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={() => setStartMethodModeId(null)}>
           <div className="bg-white rounded-t-3xl max-w-md w-full p-3 space-y-1" onClick={(e) => e.stopPropagation()}>
-            <p className="text-lg font-semibold text-slate-800 text-center">시작 방법</p>
+            <p className="text-lg font-semibold text-slate-800 text-center">
+              {(GAME_MODES.find((m) => m.id === startMethodModeId) ?? GAME_MODES[0]).label}
+            </p>
+            <p className="text-base text-slate-600 text-center">사람 모으는 방법</p>
             <button
               type="button"
               disabled={!isOnline}
@@ -3415,13 +3489,13 @@ export function GameView({ gameId }: { gameId: string | null }) {
               <p className="text-base font-semibold text-slate-800">신청 받아 모으기</p>
               <p className="text-base text-slate-500">빈 자리를 열고, 사람들이 눌러 참가합니다.</p>
             </button>
-            <button type="button" onClick={() => setStartMethodModeId(null)} className="w-full py-1 rounded-full text-base font-medium bg-slate-100 text-slate-700">닫기</button>
+            <button type="button" onClick={() => setStartMethodModeId(null)} className="w-full py-1 rounded-xl text-base font-medium bg-slate-100 text-slate-700">닫기</button>
           </div>
         </div>
       )}
       {/* 경기 생성 전 확인 모달 */}
       {shareToast && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[60] px-3 py-1 rounded-full bg-slate-800 text-white text-base shadow-lg animate-scale-in" role="status">
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[60] px-3 py-1 rounded-xl bg-slate-800 text-white text-base shadow-lg animate-scale-in" role="status">
           {shareToast}
         </div>
       )}
@@ -3437,13 +3511,15 @@ export function GameView({ gameId }: { gameId: string | null }) {
             }}
           >
             <p id="regenerate-confirm-title" className="text-base text-slate-700 leading-tight">
-              대진을 다시 만들면 지금 대진이 바뀝니다. 계속할까요?
+              {hasSavedScore
+                ? "점수가 있는 경기는 그대로 두고, 아직 안 친 경기만 다시 만듭니다. 계속할까요?"
+                : "대진을 다시 만들면 지금 대진이 바뀝니다. 계속할까요?"}
             </p>
             <div className="flex gap-2 justify-end">
               <button
                 type="button"
                 onClick={() => setShowRegenerateConfirm(false)}
-                className="px-3 py-1 rounded-full text-base font-medium text-slate-700 bg-slate-100 hover:bg-slate-200"
+                className="px-3 py-1 rounded-xl text-base font-medium text-slate-700 bg-slate-100 hover:bg-slate-200"
               >
                 취소
               </button>
@@ -3453,7 +3529,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                   doMatch();
                   setShowRegenerateConfirm(false);
                 }}
-                className="px-3 py-1 rounded-full text-base font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed]"
+                className="px-3 py-1 rounded-xl text-base font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed]"
               >
                 계속
               </button>

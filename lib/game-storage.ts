@@ -1,4 +1,5 @@
 import type { FriendPerson, Member, Match } from "@/app/types";
+import { clearTieScores } from "@/lib/match-stats";
 
 const LOCAL_KEY = "badminton_local";
 const LEGACY_LOCAL_KEY = "badminton-local";
@@ -231,7 +232,7 @@ export function loadGame(gameId: string | null): GameData {
         const settings = parsed.gameSettings;
         return {
           members: parsed.members,
-          matches: parsed.matches ?? [],
+          matches: clearTieScores(parsed.matches ?? []),
           gameName: typeof parsed.gameName === "string" ? parsed.gameName : undefined,
           gameMode: parsed.gameMode,
           gameSettings: settings
@@ -281,7 +282,7 @@ export function saveGame(gameId: string | null, data: GameData): void {
     key,
     JSON.stringify({
       members: data.members,
-      matches: data.matches,
+      matches: clearTieScores(data.matches),
       gameName: data.gameName ?? null,
       gameMode: data.gameMode,
       gameSettings: data.gameSettings ?? DEFAULT_GAME_SETTINGS,

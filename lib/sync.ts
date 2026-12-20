@@ -17,7 +17,7 @@ import {
 import type { GameData } from "@/lib/game-storage";
 import type { Match, Member, SavedRecord } from "@/app/types";
 import { ensureFirebase, getAuthInstance, getDb } from "@/lib/firebase";
-import { gameHasRecordedScore, isRecordedScore, recomputeMemberStatsFromMatches } from "@/lib/match-stats";
+import { clearTieScore, clearTieScores, gameHasRecordedScore, isFinishedScore, isTieScore, recomputeMemberStatsFromMatches } from "@/lib/match-stats";
 
 const COLLECTION = "sharedGames";
 const USER_GAME_LIST_COLLECTION = "userGameLists";
@@ -31,7 +31,7 @@ export interface GameListEntry {
 /** Firestore는 undefined 미지원. JSON 직렬화로 깊은 복사 후 undefined → null 치환해 데이터 누락 방지 */
 function toStoredData(data: GameData): Record<string, unknown> {
   const { shareId: _, ...rest } = data;
-  const json = JSON.stringify(rest, (_key, value) => (value === undefined ? null : value));
+  const json = JSON.stringify({ ...rest, matches: clearTieScores(data.matches) }, (_key, value) => (value === undefined ? null : value));
   return JSON.parse(json) as Record<string, unknown>;
 }
 
@@ -62,7 +62,7 @@ export function getFirestorePayloadSize(data: GameData): number {
 }
 
 function matchHasScore(m: Match): boolean {
-  return isRecordedScore(m);
+  return isFinishedScore(m);
 }
 
 function mergeSavedHistory(a?: SavedRecord[], b?: SavedRecord[]): SavedRecord[] {
@@ -84,12 +84,28 @@ function scoresDiffer(a: Match, b: Match): boolean {
   return a.score1 !== b.score1 || a.score2 !== b.score2;
 }
 
-function pickMatch(remote: Match | undefined, local: Match | undefined, isOwner: boolean): Match | undefined {
-  if (!remote) return local;
-  if (!local) return remote;
+function rosterHasLinkedUid(members: Member[] | undefined, uid: string): boolean {
+  return (members ?? []).some((m) => m.linkedUid === uid);
+}
+
+/** 만든이, 또는 명단에 계정 연동된 참가자는 저장된 점수를 고칠 수 있다. */
+export function canEditSharedScores(
+  remote: Pick<GameData, "createdByUid" | "members">,
+  local: Pick<GameData, "createdByUid" | "members">,
+  editorUid?: string | null
+): boolean {
+  if (!editorUid) return false;
+  const ownerUid = remote.createdByUid ?? local.createdByUid;
+  if (ownerUid && editorUid === ownerUid) return true;
+  return rosterHasLinkedUid(remote.members, editorUid) || rosterHasLinkedUid(local.members, editorUid);
+}
+
+function pickMatch(remote: Match | undefined, local: Match | undefined, canOverwriteScore: boolean): Match | undefined {
+  if (!remote) return local ? clearTieScore(local) : local;
+  if (!local) return clearTieScore(remote);
   const remoteSaved = matchHasScore(remote);
   const localSaved = matchHasScore(local);
-  if (remoteSaved && localSaved && scoresDiffer(remote, local) && !isOwner) {
+  if (remoteSaved && localSaved && scoresDiffer(remote, local) && !canOverwriteScore) {
     return { ...remote, savedHistory: mergeSavedHistory(remote.savedHistory, local.savedHistory) };
   }
   let winner: Match;
@@ -102,40 +118,28 @@ function pickMatch(remote: Match | undefined, local: Match | undefined, isOwner:
   } else {
     winner = local;
   }
-  return { ...winner, savedHistory: mergeSavedHistory(remote.savedHistory, local.savedHistory) };
+  const mergedWinner = { ...winner, savedHistory: mergeSavedHistory(remote.savedHistory, local.savedHistory) };
+  if (!isTieScore(mergedWinner)) return mergedWinner;
+  if (matchHasScore(local)) return { ...local, savedHistory: mergedWinner.savedHistory };
+  if (matchHasScore(remote)) return { ...remote, savedHistory: mergedWinner.savedHistory };
+  return clearTieScore(mergedWinner);
 }
 
-function mergeMatches(remote: Match[], local: Match[], isOwner: boolean): Match[] {
-  const remoteIds = new Set(remote.map((m) => m.id));
-  let overlap = 0;
-  for (const m of local) if (remoteIds.has(m.id)) overlap += 1;
-  if (isOwner && local.length > 0 && remote.length > 0 && overlap === 0) {
-    return local;
+function mergeMatches(remote: Match[], local: Match[], canChangeDraw: boolean, canOverwriteScore: boolean): Match[] {
+  if (!canChangeDraw) {
+    return remote.map((rm) => pickMatch(rm, local.find((lm) => lm.id === rm.id), canOverwriteScore) ?? rm);
   }
-  if (!isOwner) {
-    return remote.map((rm) => pickMatch(rm, local.find((lm) => lm.id === rm.id), false) ?? rm);
-  }
-  const byId = new Map<string, Match>();
-  for (const m of remote) byId.set(m.id, m);
-  for (const m of local) {
-    const picked = pickMatch(byId.get(m.id), m, true);
-    if (picked) byId.set(m.id, picked);
-  }
-  const orderSrc = local.length >= remote.length ? local : remote;
-  const matches: Match[] = [];
-  const seen = new Set<string>();
-  for (const m of orderSrc) {
-    matches.push(byId.get(m.id) ?? m);
-    seen.add(m.id);
-  }
-  for (const m of byId.values()) {
-    if (!seen.has(m.id)) matches.push(m);
+  const remoteById = new Map(remote.map((m) => [m.id, m]));
+  const localIds = new Set(local.map((m) => m.id));
+  const matches = local.map((lm) => pickMatch(remoteById.get(lm.id), lm, canOverwriteScore) ?? lm);
+  for (const rm of remote) {
+    if (!localIds.has(rm.id) && matchHasScore(rm)) matches.push(rm);
   }
   return matches;
 }
 
-function mergeMembers(remote: Member[], local: Member[], isOwner: boolean, editorUid?: string | null): Member[] {
-  if (isOwner) {
+function mergeMembers(remote: Member[], local: Member[], canManage: boolean, editorUid?: string | null): Member[] {
+  if (canManage) {
     const remoteById = new Map(remote.map((m) => [m.id, m]));
     const localLinked = new Set(local.map((m) => m.linkedUid).filter((u): u is string => Boolean(u)));
     const merged = local.map((lm) => {
@@ -168,15 +172,16 @@ function mergeMembers(remote: Member[], local: Member[], isOwner: boolean, edito
   return result;
 }
 
-/** 동시 저장 시 매치 점수는 savedAt이 늦은 쪽. 요약·대진 구조는 만든이만, 참여자는 본인 명단·점수만 반영. */
+/** 동시 저장 시 매치 점수는 savedAt이 늦은 쪽. 요약은 만든이만, 계정 연동 참가자는 명단·대진·점수를 관리한다. */
 export function mergeGameData(remote: GameData, local: GameData, editorUid?: string | null): GameData {
   const ownerUid = remote.createdByUid ?? local.createdByUid;
   const isOwner = Boolean(editorUid && ownerUid && editorUid === ownerUid);
-  const matches = mergeMatches(remote.matches ?? [], local.matches ?? [], isOwner);
-  const freezeRoster = gameHasRecordedScore(remote.matches) || gameHasRecordedScore(local.matches);
+  const canManage = canEditSharedScores(remote, local, editorUid);
+  const matches = clearTieScores(mergeMatches(remote.matches ?? [], local.matches ?? [], canManage, canManage));
+  const freezeRoster = !canManage && (gameHasRecordedScore(remote.matches) || gameHasRecordedScore(local.matches));
   const membersBase = freezeRoster
     ? (remote.members ?? [])
-    : mergeMembers(remote.members ?? [], local.members ?? [], isOwner, editorUid);
+    : mergeMembers(remote.members ?? [], local.members ?? [], canManage, editorUid);
   const members = recomputeMemberStatsFromMatches(membersBase, matches);
 
   const scoredIds = new Set(matches.filter(matchHasScore).map((m) => m.id));
@@ -214,7 +219,7 @@ function fromStored(shareId: string, raw: unknown): GameData | null {
   if (!raw || typeof raw !== "object") return null;
   const o = raw as Record<string, unknown>;
   if (!Array.isArray(o.members) || !Array.isArray(o.matches)) return null;
-  return { ...o, members: o.members, matches: o.matches, shareId } as GameData;
+  return { ...o, members: o.members, matches: clearTieScores(o.matches as Match[]), shareId } as GameData;
 }
 
 export function isSyncAvailable(): boolean {
@@ -276,14 +281,13 @@ export async function setSharedGame(shareId: string, data: GameData): Promise<Sh
       if (snap.exists()) {
         const remote = fromStored(shareId, snap.data()?.gameData);
         const editorUid = getAuthInstance()?.currentUser?.uid ?? null;
-        const ownerUid = remote?.createdByUid ?? data.createdByUid;
-        const isOwner = Boolean(editorUid && ownerUid && editorUid === ownerUid);
         if (remote) {
+          const canOverwriteScore = canEditSharedScores(remote, data, editorUid);
           conflicts.length = 0;
           for (const lm of data.matches ?? []) {
             if (!matchHasScore(lm)) continue;
             const rm = (remote.matches ?? []).find((m) => m.id === lm.id);
-            if (rm && matchHasScore(rm) && scoresDiffer(rm, lm) && !isOwner) {
+            if (rm && matchHasScore(rm) && scoresDiffer(rm, lm) && !canOverwriteScore) {
               conflicts.push(lm.id);
             }
           }

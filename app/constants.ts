@@ -16,6 +16,9 @@ export const PENDING_SHARE_KEY = "badminton_pending_share";
 /** 로그인 후 프로필 업로드 완료 여부 로컬 스토리지 키 */
 export const PROFILE_UPLOADED_KEY = "badminton_profile_uploaded";
 
+/** 이 기기에서 전화번호 로그인을 한 적이 있으면 재방문 화면을 로그인으로 보여 준다 */
+export const HAD_PHONE_LOGIN_KEY = "badminton_had_phone_login";
+
 /** 앱 안 문의 안내 (개인정보 처리방침과 동일) */
 export const CONTACT_EMAIL = "daeilsong@gmail.com";
 

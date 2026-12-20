@@ -14,9 +14,9 @@
   --muted: #5c6570;
   --input-bg: #f7faff;
   --header-bg: #ffffff;
-  --radius: 1.15rem;
-  --radius-sm: 0.9rem;
-  --radius-pill: 9999px;
+  --radius: 0.45rem;
+  --radius-sm: 0.35rem;
+  --radius-pill: 0.35rem;
 }
 
 /* 휴대폰에서도 본문이 읽히게 키우되, 넓은 화면에서 과도하게 커지지 않게 함 */
@@ -41,6 +41,10 @@ html {
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans-kr), "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, monospace;
+  --radius-lg: 0.25rem;
+  --radius-xl: 0.35rem;
+  --radius-2xl: 0.45rem;
+  --radius-3xl: 0.55rem;
 }
 
 body {
@@ -65,7 +69,7 @@ head div {
   font-weight: 300;
 }
 
-/* 카드 스타일 - 둥글고 부드러운 모임 앱 느낌 */
+/* 카드 스타일 */
 .card-app {
   background: var(--card);
   border-radius: var(--radius);
@@ -105,7 +109,7 @@ textarea {
   white-space: nowrap;
 }
 
-/* 버튼 프라이머리 - 알약형 */
+/* 버튼 프라이머리 */
 .btn-primary {
   background: var(--primary);
   color: var(--primary-foreground);

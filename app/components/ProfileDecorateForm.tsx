@@ -28,7 +28,7 @@ export function ProfileDecorateForm({
           className="btn-tap"
           aria-label="사진 고르기"
         >
-          <ProfileAvatar url={info.profileImageUrl} name={info.name} gender={info.gender} grade={info.grade ?? "D"} size={96} />
+          <ProfileAvatar url={info.profileImageUrl} name={info.name} gender={info.gender} grade={info.grade ?? "D"} size={96} linked />
         </button>
         <div className="min-w-0">
           <p className="text-lg font-medium text-slate-800">사진</p>

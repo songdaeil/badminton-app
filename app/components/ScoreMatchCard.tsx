@@ -36,6 +36,7 @@ export function ScoreMatchCard({
   input1,
   input2,
   scoreLimit,
+  scoreCap,
   highlightMemberId,
   myUid,
   myPhotoUrl,
@@ -67,6 +68,7 @@ export function ScoreMatchCard({
   input1: string;
   input2: string;
   scoreLimit: number;
+  scoreCap: number;
   highlightMemberId: string | null;
   myUid: string | null;
   myPhotoUrl?: string;
@@ -91,6 +93,7 @@ export function ScoreMatchCard({
         : "bg-slate-300";
   const pointDiff = isDone && score1 != null && score2 != null ? Math.abs(score1 - score2) : null;
   const showEditor = showScoreActions && (!isDone || editing);
+  const cap = scoreCap || scoreLimit;
 
   const renderPlayer = (player: ScorePlayer, side: "left" | "right") => {
     const highlighted = player.id === highlightMemberId;
@@ -104,7 +107,7 @@ export function ScoreMatchCard({
           side === "right" ? "flex-row-reverse text-right" : "text-left"
         } ${highlighted ? "bg-amber-300" : ""}`}
       >
-        <ProfileAvatar url={photo} name={player.name} gender={player.gender} grade={player.grade} size={52} compact />
+        <ProfileAvatar url={photo} name={player.name} gender={player.gender} grade={player.grade} size={52} compact linked={Boolean(player.linkedUid)} />
         <span className="keep-line min-w-0 flex-1 truncate text-base font-medium text-slate-800">{player.name}</span>
       </button>
     );
@@ -144,13 +147,13 @@ export function ScoreMatchCard({
               <input
                 type="number"
                 min={0}
-                max={scoreLimit}
+                max={cap}
                 placeholder="0"
                 value={input1}
                 onChange={(e) => {
                   let value = e.target.value;
                   const n = parseInt(value, 10);
-                  if (value !== "" && !Number.isNaN(n) && n > scoreLimit) value = String(scoreLimit);
+                  if (value !== "" && !Number.isNaN(n) && n > cap) value = String(cap);
                   onChangeScore("s1", value);
                 }}
                 disabled={!canRecordScores}
@@ -161,13 +164,13 @@ export function ScoreMatchCard({
               <input
                 type="number"
                 min={0}
-                max={scoreLimit}
+                max={cap}
                 placeholder="0"
                 value={input2}
                 onChange={(e) => {
                   let value = e.target.value;
                   const n = parseInt(value, 10);
-                  if (value !== "" && !Number.isNaN(n) && n > scoreLimit) value = String(scoreLimit);
+                  if (value !== "" && !Number.isNaN(n) && n > cap) value = String(cap);
                   onChangeScore("s2", value);
                 }}
                 disabled={!canRecordScores}

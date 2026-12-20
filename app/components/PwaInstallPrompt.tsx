@@ -98,7 +98,7 @@ export function PwaInstallPrompt() {
             <button
               type="button"
               onClick={handleInstallClick}
-              className="keep-line shrink-0 px-3 py-1 rounded-full font-semibold bg-white text-[#0071e3] hover:bg-slate-100 transition-colors"
+              className="keep-line shrink-0 px-3 py-1 rounded-xl font-semibold bg-white text-[#0071e3] hover:bg-slate-100 transition-colors"
             >
               추가하기
             </button>
@@ -136,7 +136,7 @@ export function PwaInstallPrompt() {
             <button
               type="button"
               onClick={closeIosModal}
-              className="w-full py-1 rounded-full font-medium bg-[#0071e3] text-white"
+              className="w-full py-1 rounded-xl font-medium bg-[#0071e3] text-white"
             >
               확인
             </button>
@@ -167,7 +167,7 @@ export function PwaInstallPrompt() {
             <button
               type="button"
               onClick={closeManualModal}
-              className="w-full py-1 rounded-full font-medium bg-[#0071e3] text-white"
+              className="w-full py-1 rounded-xl font-medium bg-[#0071e3] text-white"
             >
               확인
             </button>

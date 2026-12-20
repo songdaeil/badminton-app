@@ -1,11 +1,12 @@
 import type { GameData } from "@/lib/game-storage";
 import { DEFAULT_GAME_SETTINGS } from "@/lib/game-storage";
+import { clearTieScores } from "@/lib/match-stats";
 
 /** 공유 링크용 경기 데이터 직렬화 (base64url) - 만든 이 정보 포함 */
 export function encodeGameForShare(data: GameData): string {
   const payload = {
     members: data.members,
-    matches: data.matches,
+    matches: clearTieScores(data.matches),
     gameName: data.gameName ?? undefined,
     gameMode: data.gameMode,
     gameSettings: data.gameSettings ?? DEFAULT_GAME_SETTINGS,
@@ -30,7 +31,7 @@ export function decodeGameFromShare(encoded: string): GameData | null {
     if (!p || !Array.isArray(p.members) || !Array.isArray(p.matches)) return null;
     return {
       members: p.members,
-      matches: p.matches,
+      matches: clearTieScores(p.matches),
       gameName: p.gameName ?? undefined,
       gameMode: p.gameMode,
       gameSettings: p.gameSettings ?? { ...DEFAULT_GAME_SETTINGS },

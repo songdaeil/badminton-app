@@ -1,6 +1,6 @@
 "use client";
 
-import { Mars, Venus } from "lucide-react";
+import { Mars, Venus, Wifi } from "lucide-react";
 
 export function ProfileAvatar({
   url,
@@ -9,6 +9,7 @@ export function ProfileAvatar({
   gender,
   grade,
   compact = false,
+  linked = false,
 }: {
   url?: string;
   name?: string;
@@ -16,6 +17,7 @@ export function ProfileAvatar({
   gender?: "M" | "F";
   grade?: "A" | "B" | "C" | "D";
   compact?: boolean;
+  linked?: boolean;
 }) {
   const label = (name ?? "").trim().slice(0, 1) || "나";
   const badge = compact ? Math.max(14, Math.round(size * 0.34)) : Math.max(18, Math.round(size * 0.36));
@@ -32,7 +34,8 @@ export function ProfileAvatar({
     <span
       className="relative inline-flex shrink-0"
       style={{ width: boxWidth, height: size }}
-      aria-hidden
+      aria-hidden={linked ? undefined : true}
+      aria-label={linked ? "계정 연동" : undefined}
     >
       <span
         className="inline-flex items-center justify-center overflow-hidden rounded-full bg-[#e8eef6] text-[#2f6bff] font-semibold"
@@ -45,6 +48,18 @@ export function ProfileAvatar({
           label
         )}
       </span>
+      {linked ? (
+        <span
+          className="absolute top-0 inline-flex items-center justify-center rounded-full border-2 border-white bg-[#0f9f6e] text-white"
+          style={{
+            width: badge,
+            height: badge,
+            right: hang,
+          }}
+        >
+          <Wifi size={icon} strokeWidth={2.6} aria-hidden />
+        </span>
+      ) : null}
       {gender ? (
         <span
           className={`absolute -bottom-0.5 inline-flex items-center justify-center rounded-full border-2 border-white text-white ${badgeColor}`}
