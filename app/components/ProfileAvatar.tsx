@@ -7,7 +7,6 @@ export function ProfileAvatar({
   name,
   size = 56,
   gender,
-  grade,
   compact = false,
   linked = false,
 }: {
@@ -15,7 +14,6 @@ export function ProfileAvatar({
   name?: string;
   size?: number;
   gender?: "M" | "F";
-  grade?: "A" | "B" | "C" | "D";
   compact?: boolean;
   linked?: boolean;
 }) {
@@ -23,11 +21,9 @@ export function ProfileAvatar({
   const badge = compact ? Math.max(16, Math.round(size * 0.38)) : Math.max(20, Math.round(size * 0.4));
   const icon = Math.max(12, Math.round(badge * 0.64));
   const female = gender === "F";
-  const shownGrade = grade ?? "D";
   const badgeColor = female ? "bg-[#e85d8e]" : "bg-[#2f7de1]";
-  const overlap = compact ? 6 : 4;
-  const hasBadges = Boolean(gender || grade);
-  const hang = hasBadges ? Math.round(badge * (compact ? 0.28 : 0.78)) : 0;
+  const hasBadges = Boolean(gender);
+  const hang = hasBadges ? (compact ? 2 : 4) : 0;
   const boxWidth = size + hang;
 
   return (
@@ -66,22 +62,10 @@ export function ProfileAvatar({
           style={{
             width: badge,
             height: badge,
-            right: grade ? badge - overlap : 0,
+            right: hang,
           }}
         >
           {female ? <Venus size={icon} strokeWidth={2.6} /> : <Mars size={icon} strokeWidth={2.6} />}
-        </span>
-      ) : null}
-      {grade ? (
-        <span
-          className={`absolute -bottom-0.5 right-0 inline-flex items-center justify-center rounded-full border-2 border-white text-white font-semibold leading-none ${badgeColor}`}
-          style={{
-            width: badge,
-            height: badge,
-            fontSize: Math.max(11, Math.round(badge * 0.56)),
-          }}
-        >
-          {shownGrade}
         </span>
       ) : null}
     </span>

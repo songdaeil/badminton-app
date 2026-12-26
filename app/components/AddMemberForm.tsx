@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import type { Grade } from "@/app/types";
 
 const MAX_MEMBERS_DEFAULT = 12;
 
@@ -11,20 +10,19 @@ export function AddMemberForm({
   membersCount = 0,
   maxMembers = MAX_MEMBERS_DEFAULT,
 }: {
-  onAdd: (name: string, gender: "M" | "F", grade: Grade) => void;
+  onAdd: (name: string, gender: "M" | "F") => void;
   primaryColor: string;
   membersCount?: number;
   maxMembers?: number;
 }) {
   const [name, setName] = useState("");
   const [gender, setGender] = useState<"M" | "F">("M");
-  const [grade, setGrade] = useState<Grade>("B");
   const atLimit = membersCount >= maxMembers;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (atLimit) return;
-    onAdd(name, gender, grade);
+    onAdd(name, gender);
     setName("");
   };
 
@@ -48,17 +46,6 @@ export function AddMemberForm({
       >
         <option value="M">남</option>
         <option value="F">여</option>
-      </select>
-      <select
-        value={grade}
-        onChange={(e) => setGrade(e.target.value as Grade)}
-        aria-label="급수"
-        className="shrink-0 w-12 px-1.5 py-1 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-[#1d1d1f] text-base focus:outline-none focus:ring-2 focus:ring-[#0071e3]/25 focus:border-[#0071e3]"
-      >
-        <option value="A">A</option>
-        <option value="B">B</option>
-        <option value="C">C</option>
-        <option value="D">D</option>
       </select>
       <button
         type="submit"

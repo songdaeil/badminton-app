@@ -57,7 +57,7 @@ export function PwaInstallPrompt() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if ((pathname ?? "").startsWith("/admin")) {
+    if ((pathname ?? "").startsWith("/admin") || (pathname ?? "").includes("/kakao/callback")) {
       setOpen(false);
       return;
     }
@@ -140,7 +140,7 @@ export function PwaInstallPrompt() {
     window.location.href = `intent://${host}${pathname}${search}#Intent;scheme=https;package=com.android.chrome;end`;
   }, []);
 
-  if ((pathname ?? "").startsWith("/admin") || !ready || !open) return null;
+  if ((pathname ?? "").startsWith("/admin") || (pathname ?? "").includes("/kakao/callback") || !ready || !open) return null;
 
   return (
     <div className="fixed inset-0 z-[80] flex items-end justify-center bg-[#f3f6fb] px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] sm:items-center" role="dialog" aria-modal="true" aria-labelledby="pwa-install-title">

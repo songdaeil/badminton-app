@@ -1,5 +1,4 @@
-/** 회원: 이름, 성별, 급수, 승/패, 총 점수 득실 */
-export type Grade = "A" | "B" | "C" | "D";
+/** 회원: 이름, 성별, 승/패, 총 점수 득실 */
 export type Gender = "M" | "F";
 
 /** 내가 모아 둔 친구. 경기를 만들 때 명단에 바로 넣는다. */
@@ -7,14 +6,12 @@ export interface FriendPerson {
   id: string;
   name: string;
   gender: Gender;
-  grade: Grade;
 }
 
 export interface Member {
   id: string;
   name: string;
   gender: Gender;
-  grade: Grade;
   wins: number;
   losses: number;
   pointDiff: number; // 총 점수 득실 (득점 - 실점)

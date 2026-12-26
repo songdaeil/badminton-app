@@ -178,9 +178,6 @@ export const TARGET_TOTAL_GAMES_TABLE: Record<number, number> = {
   12: 33,
 };
 
-/** 급수 순서 (랭킹 정렬용) */
-export const GRADE_ORDER = { A: 0, B: 1, C: 2, D: 3 } as const;
-
 /** 개인전 목표 총 경기 수. 테이블 값 사용 → 경기 생성 결과와 항상 일치. */
 export function getTargetTotalGames(n: number): number {
   if (n < 4 || n > 12) return 0;

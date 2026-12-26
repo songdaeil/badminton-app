@@ -24,7 +24,7 @@ export default function AdminPage() {
         return;
       }
       unsub = onAuthStateChanged(auth, (user) => {
-        setUid(user?.phoneNumber ? user.uid : null);
+        setUid(user?.uid ?? null);
         setReady(true);
       });
     });

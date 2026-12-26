@@ -38,18 +38,12 @@ export interface MyInfo {
   name: string;
   /** M | F */
   gender: "M" | "F";
-  /** 급수 A|B|C|D */
-  grade?: "A" | "B" | "C" | "D";
   /** 프로필 이미지 URL (직접 입력 또는 업로드 후 URL) */
   profileImageUrl?: string;
   /** 이메일 로그인 시 표시용 */
   email?: string;
   /** 전화번호 (로그인 시 자동 채움, 프로필에서 수정 가능) */
   phoneNumber?: string;
-  /** 생년월일 YYYY-MM-DD */
-  birthDate?: string;
-  /** 클럽 이름. 경기 참가 정보에 표시 */
-  clubName?: string;
   /** 모아 둔 친구 */
   friends?: FriendPerson[];
   /** Firebase Auth UID. 로그인 시 프로필에 내포 → 경기 명단 '프로필로 나 추가' 시 이 UID로 연동(linkedUid) */
@@ -60,7 +54,7 @@ export type StartMethod = "court" | "paste" | "signup";
 
 const MYINFO_KEY = "badminton_myinfo";
 const LEGACY_MYINFO_KEY = "badminton-myinfo";
-export const DEFAULT_MYINFO: MyInfo = { name: "", gender: "M", grade: "D" };
+export const DEFAULT_MYINFO: MyInfo = { name: "", gender: "M" };
 
 export function loadMyInfo(): MyInfo {
   if (typeof window === "undefined") return { ...DEFAULT_MYINFO };
@@ -71,16 +65,12 @@ export function loadMyInfo(): MyInfo {
       const p = JSON.parse(raw) as Record<string, unknown>;
       const name = typeof p.name === "string" ? p.name : "";
       const gender = p.gender === "F" ? "F" : "M";
-      const grade = p.grade === "A" || p.grade === "B" || p.grade === "C" ? p.grade : "D";
       return {
         name,
         gender,
-        grade,
         profileImageUrl: typeof p.profileImageUrl === "string" ? p.profileImageUrl : undefined,
         email: typeof p.email === "string" ? p.email : undefined,
         phoneNumber: typeof p.phoneNumber === "string" ? p.phoneNumber : undefined,
-        birthDate: typeof p.birthDate === "string" ? p.birthDate : undefined,
-        clubName: typeof p.clubName === "string" ? p.clubName : undefined,
         friends: parseFriends(p.friends),
         uid: typeof p.uid === "string" ? p.uid : undefined,
       };
@@ -92,12 +82,9 @@ export function loadMyInfo(): MyInfo {
 export function saveMyInfo(info: MyInfo): void {
   if (typeof window === "undefined") return;
   const payload: Record<string, string> = { name: info.name, gender: info.gender };
-  if (info.grade) payload.grade = info.grade;
   if (info.profileImageUrl) payload.profileImageUrl = info.profileImageUrl;
   if (info.email) payload.email = info.email;
   if (info.phoneNumber) payload.phoneNumber = info.phoneNumber;
-  if (info.birthDate) payload.birthDate = info.birthDate;
-  if (info.clubName) payload.clubName = info.clubName;
   if (info.uid) payload.uid = info.uid;
   const stored: Record<string, unknown> = { ...payload };
   if (info.friends && info.friends.length > 0) stored.friends = info.friends;
@@ -116,7 +103,6 @@ function parseFriends(raw: unknown): FriendPerson[] | undefined {
       id: typeof o.id === "string" && o.id ? o.id : name,
       name,
       gender: o.gender === "F" ? "F" : "M",
-      grade: o.grade === "A" || o.grade === "B" || o.grade === "C" ? o.grade : "D",
     });
   }
   return friends;
@@ -155,8 +141,6 @@ export interface GameData {
   signupSlots?: number;
   /** 신청을 받는 중이면 true */
   signupOpen?: boolean;
-  /** 만들 때 적은 클럽 이름 */
-  clubName?: string | null;
 }
 
 /** 기존 경기 데이터에 덮어쓸 필드만 적용해 새 GameData 생성. createdAt·createdBy·shareId 등은 existing 유지. */
@@ -179,7 +163,6 @@ export function buildGameDataPayload(existing: GameData, overrides: Partial<Game
     startMethod: overrides.startMethod !== undefined ? overrides.startMethod : existing.startMethod,
     signupSlots: overrides.signupSlots !== undefined ? overrides.signupSlots : existing.signupSlots,
     signupOpen: overrides.signupOpen !== undefined ? overrides.signupOpen : existing.signupOpen,
-    clubName: overrides.clubName !== undefined ? overrides.clubName : existing.clubName,
   };
 }
 
@@ -255,7 +238,6 @@ export function loadGame(gameId: string | null): GameData {
           startMethod: parsed.startMethod === "court" || parsed.startMethod === "paste" || parsed.startMethod === "signup" ? parsed.startMethod : undefined,
           signupSlots: typeof parsed.signupSlots === "number" && parsed.signupSlots > 0 ? parsed.signupSlots : undefined,
           signupOpen: typeof parsed.signupOpen === "boolean" ? parsed.signupOpen : undefined,
-          clubName: typeof parsed.clubName === "string" ? parsed.clubName : undefined,
         };
       }
     }
@@ -298,7 +280,6 @@ export function saveGame(gameId: string | null, data: GameData): void {
       startMethod: data.startMethod ?? null,
       signupSlots: data.signupSlots ?? null,
       signupOpen: data.signupOpen ?? null,
-      clubName: data.clubName ?? null,
     })
   );
 }

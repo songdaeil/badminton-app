@@ -5,7 +5,7 @@ service cloud.firestore {
       return request.auth != null;
     }
     function isAdmin() {
-      return signedIn() && request.auth.uid == "oPS1nFsbqSWsYmHywBsrqqnofia2";
+      return signedIn() && request.auth.uid == "kakao_4753594569";
     }
     function isOwner() {
       return signedIn() && resource.data.createdByUid == request.auth.uid;

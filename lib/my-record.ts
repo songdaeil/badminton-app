@@ -24,7 +24,7 @@ function mySide(match: Match, uid: string, memberId: string): 1 | 2 | null {
   return null;
 }
 
-/** 전화번호로 연동된 내 칸만 보고, 끝난 경기의 방식별 승패를 센다. */
+/** 로그인해 연동된 내 칸만 보고, 끝난 경기의 방식별 승패를 센다. */
 export function myWinRecordsByMode(games: GameData[], uid: string | null | undefined): ModeWinRecord[] {
   if (!uid) return [];
   const totals = new Map<string, { wins: number; losses: number }>();

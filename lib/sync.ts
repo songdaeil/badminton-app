@@ -211,7 +211,6 @@ export function mergeGameData(remote: GameData, local: GameData, editorUid?: str
     startMethod: isOwner ? (local.startMethod ?? remote.startMethod) : remote.startMethod,
     signupSlots: isOwner ? (local.signupSlots ?? remote.signupSlots) : remote.signupSlots,
     signupOpen: isOwner ? (local.signupOpen ?? remote.signupOpen) : remote.signupOpen,
-    clubName: isOwner ? (local.clubName ?? remote.clubName) : remote.clubName,
   };
 }
 

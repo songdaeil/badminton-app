@@ -14,7 +14,7 @@ export function VisitLogger() {
       if (auth) await auth.authStateReady();
       if (cancelled) return;
       const user = auth?.currentUser;
-      const uid = user?.phoneNumber ? user.uid : null;
+      const uid = user?.uid ?? null;
       if (isAdminUid(uid)) return;
       recordAppVisit().catch(() => {});
       if (uid) recordAppUsage(uid).catch(() => {});

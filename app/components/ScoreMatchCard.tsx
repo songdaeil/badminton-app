@@ -2,13 +2,10 @@
 
 import { Check } from "lucide-react";
 import { ProfileAvatar } from "./ProfileAvatar";
-import type { Grade } from "../types";
-
 type ScorePlayer = {
   id: string;
   name: string;
   gender?: "M" | "F";
-  grade?: Grade;
   linkedUid?: string | null;
 };
 
@@ -107,7 +104,7 @@ export function ScoreMatchCard({
           side === "right" ? "flex-row-reverse text-right" : "text-left"
         } ${highlighted ? "bg-amber-300" : ""}`}
       >
-        <ProfileAvatar url={photo} name={player.name} gender={player.gender} grade={player.grade} size={52} compact linked={Boolean(player.linkedUid)} />
+        <ProfileAvatar url={photo} name={player.name} gender={player.gender} size={52} compact linked={Boolean(player.linkedUid)} />
         <span className="keep-line min-w-0 flex-1 truncate text-base font-medium text-slate-800">{player.name}</span>
       </button>
     );

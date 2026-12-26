@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { FriendPerson, Grade } from "@/app/types";
+import type { FriendPerson } from "@/app/types";
 import { ProfileAvatar } from "./ProfileAvatar";
 
 export function FriendBook({
@@ -15,7 +15,6 @@ export function FriendBook({
 }) {
   const [name, setName] = useState("");
   const [gender, setGender] = useState<"M" | "F">("M");
-  const [grade, setGrade] = useState<Grade>("D");
   const [adding, setAdding] = useState(false);
 
   const addFriend = (person: Omit<FriendPerson, "id">) => {
@@ -24,7 +23,7 @@ export function FriendBook({
     if (friends.some((f) => f.name === trimmed)) return;
     onChange([
       ...friends,
-      { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: trimmed, gender: person.gender, grade: person.grade },
+      { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: trimmed, gender: person.gender },
     ]);
   };
 
@@ -58,23 +57,10 @@ export function FriendBook({
               여자
             </button>
           </div>
-          <p className="text-base text-slate-600">급수: A가 가장 높고, D가 처음입니다.</p>
-          <div className="grid grid-cols-4 gap-2">
-            {(["A", "B", "C", "D"] as Grade[]).map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setGrade(g)}
-                className={`min-h-12 rounded-xl text-lg font-semibold btn-tap ${grade === g ? "bg-[#0071e3] text-white" : "bg-white text-slate-700 border border-[#d7e0ec]"}`}
-              >
-                {g}
-              </button>
-            ))}
-          </div>
           <button
             type="button"
             onClick={() => {
-              addFriend({ name, gender, grade });
+              addFriend({ name, gender });
               setName("");
               setAdding(false);
             }}
@@ -109,7 +95,7 @@ export function FriendBook({
         <ul className="divide-y divide-slate-100">
           {friends.map((friend) => (
             <li key={friend.id} className="flex items-center gap-2 py-2">
-              <ProfileAvatar name={friend.name} gender={friend.gender} grade={friend.grade} size={60} />
+              <ProfileAvatar name={friend.name} gender={friend.gender} size={60} />
               <span className="flex-1 min-w-0 text-lg text-slate-800 truncate">
                 {friend.name}
               </span>
@@ -131,7 +117,7 @@ export function FriendBook({
           <ul className="divide-y divide-slate-100">
             {recentOnly.map((person) => (
               <li key={person.id} className="flex items-center gap-2 py-2">
-                <ProfileAvatar name={person.name} gender={person.gender} grade={person.grade} size={60} />
+                <ProfileAvatar name={person.name} gender={person.gender} size={60} />
                 <span className="flex-1 min-w-0 text-lg text-slate-700 truncate">{person.name}</span>
                 <button
                   type="button"

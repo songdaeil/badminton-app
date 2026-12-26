@@ -9,16 +9,9 @@ import { ensureFirebase, getAuthInstance, getDb } from "@/lib/firebase";
 import { getCurrentUserUid, getRemoteProfile, setRemoteProfile } from "@/lib/profile-sync";
 import { deleteCurrentAccount } from "@/lib/account";
 import { addSharedGame, deleteSharedGame, getFirestorePayloadSize, getSharedGame, isSyncAvailable, mergeGameData, shouldSkipSharedGameUpload, subscribeSharedGame, unlinkUidFromSharedGame, uploadSharedGameIfNeeded, type SharedGameWriteResult } from "@/lib/sync";
-import {
-  confirmPhoneCode,
-  confirmPhoneReauth,
-  getCurrentPhoneUser,
-  startPhoneAuth,
-  startPhoneReauth,
-  signOutPhone,
-} from "@/lib/phone-auth";
-import { onAuthStateChanged, signOut as firebaseSignOut, type ConfirmationResult } from "firebase/auth";
-import type { FriendPerson, GameMode, Grade, Member, Match } from "./types";
+import { KAKAO_NICKNAME_KEY, KAKAO_PHOTO_KEY, signOutKakao, startKakaoLogin } from "@/lib/kakao-auth";
+import { onAuthStateChanged } from "firebase/auth";
+import type { FriendPerson, GameMode, Member, Match } from "./types";
 import { IconCategoryUser, IconCategoryUsers, IconCategoryUsersRound } from "./components/category-icons";
 import { NavIconGameList, NavIconGameMode, NavIconMyInfo } from "./components/nav-icons";
 import { useGameListSync } from "@/app/hooks/useGameListSync";
@@ -34,11 +27,10 @@ import {
   getTargetTotalGames,
   generateMatchesByGameMode,
   rebuildDrawKeepingScores,
-  GRADE_ORDER,
   MINUTES_PER_21PT_GAME,
   TIME_OPTIONS_30MIN,
 } from "@/lib/game-mode-utils";
-import { LOGIN_GATE_KEY, NAV_ORDER, PRIMARY, PRIMARY_LIGHT, PENDING_SHARE_KEY, PROFILE_UPLOADED_KEY, CONTACT_EMAIL, HAD_PHONE_LOGIN_KEY } from "@/app/constants";
+import { LOGIN_GATE_KEY, NAV_ORDER, PRIMARY, PRIMARY_LIGHT, PENDING_SHARE_KEY, PROFILE_UPLOADED_KEY, CONTACT_EMAIL, HAD_PHONE_LOGIN_KEY, HAD_LOGIN_KEY } from "@/app/constants";
 import { CreateFormatCatalog } from "@/app/components/CreateFormatCatalog";
 import { FormatModeIcon } from "@/app/components/format-mode-icons";
 import { ShuttlecockIcon } from "@/app/components/shuttlecock-icon";
@@ -111,7 +103,7 @@ function parseShareParam(raw: string): string | null {
 /** 내 프로필을 명단에 넣는다. 이미 있으면 그 칸을 나로 표시하고, 가득 차면 넣지 않는다. */
 function joinSelfToGameData(
   data: GameData,
-  profile: { uid?: string | null; name?: string; gender?: "M" | "F"; grade?: Grade }
+  profile: { uid?: string | null; name?: string; gender?: "M" | "F" }
 ): GameData {
   const uid = profile.uid;
   const name = profile.name?.trim() ?? "";
@@ -134,7 +126,6 @@ function joinSelfToGameData(
         id: newId,
         name,
         gender: profile.gender === "F" ? "F" : "M",
-        grade: profile.grade === "A" || profile.grade === "B" || profile.grade === "C" ? profile.grade : "D",
         wins: 0,
         losses: 0,
         pointDiff: 0,
@@ -162,7 +153,7 @@ function recentPeopleFromGames(excludeName: string): FriendPerson[] {
       const name = member.name?.trim();
       if (!name || name === excludeName || seen.has(name)) continue;
       seen.add(name);
-      out.push({ id: member.id, name, gender: member.gender, grade: member.grade });
+      out.push({ id: member.id, name, gender: member.gender });
     }
   }
   return out;
@@ -192,18 +183,19 @@ export function GameView({ gameId }: { gameId: string | null }) {
   const [gameStartMethod, setGameStartMethod] = useState<StartMethod>("court");
   const [signupSlots, setSignupSlots] = useState(8);
   const [signupOpen, setSignupOpen] = useState(false);
-  const [gameClubName, setGameClubName] = useState("");
   const [listFilter, setListFilter] = useState<"all" | "mine" | "joined">("all");
   /** 경기 설정: 언제, 어디서, 한 경기당 몇 점 (선택한 경기 방식 기준) */
   const [gameSettings, setGameSettings] = useState<GameSettings>(() => ({ ...DEFAULT_GAME_SETTINGS }));
   /** 사용자가 선택한 '진행중' 매치 id 목록 (여러 코트 병렬 진행 가능) */
   const [selectedPlayingMatchIds, setSelectedPlayingMatchIds] = useState<string[]>([]);
   const [playingUpdatedAt, setPlayingUpdatedAt] = useState<string | undefined>(undefined);
-  /** 전화 인증된 Firebase 세션이 있을 때만 true. 세션 깃발이 아니라 Auth 상태가 기준 */
+  /** 카카오로 로그인한 Firebase 세션이 있을 때만 true. 세션 깃발이 아니라 Auth 상태가 기준 */
   const [loginGatePassed, setLoginGatePassed] = useState(false);
   /** Firebase Auth 첫 응답 전에는 계정 만들기 화면을 보여 주지 않음 */
   const [authReady, setAuthReady] = useState(false);
-  const [hadPhoneLogin, setHadPhoneLogin] = useState(false);
+  const [hadLogin, setHadLogin] = useState(false);
+  const [kakaoBusy, setKakaoBusy] = useState(false);
+  const [kakaoError, setKakaoError] = useState("");
   /** 오프라인 미지원: 네트워크 연결 여부. false면 쓰기 차단·배너 표시 */
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
   /** 로그인한 사용자 UID (프로필 Firestore 동기화용) */
@@ -212,12 +204,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
   const [hasUploadedProfileAfterLogin, setHasUploadedProfileAfterLogin] = useState(false);
   /** 서버 프로필 조회가 끝나기 전에는 온보딩을 보여주지 않음 (재방문 시 빈 폼이 깜빡이지 않게) */
   const [profileCheckDone, setProfileCheckDone] = useState(false);
-  /** 전화번호 로그인: 단계(idle | sending | code), 입력값, 에러, 인증 결과 */
-  const [phoneStep, setPhoneStep] = useState<"idle" | "sending" | "code" | "error">("idle");
-  const [phoneNumberInput, setPhoneNumberInput] = useState("");
-  const [phoneCodeInput, setPhoneCodeInput] = useState("");
-  const [phoneError, setPhoneError] = useState("");
-  const phoneConfirmationResultRef = useRef<ConfirmationResult | null>(null);
   /** 하단 네비로 이동하는 화면: setting(경기 세팅) | record(경기 목록) | myinfo(나의 정보). 새로고침 시 마지막 탭 복원 */
   const [navView, setNavView] = useState<"setting" | "record" | "myinfo">(() => {
     if (typeof window === "undefined") return "setting";
@@ -235,7 +221,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
   const [showGameModeHelp, setShowGameModeHelp] = useState(false);
   /** 경기 목록 도움말 팝업 */
   const [showRecordHelp, setShowRecordHelp] = useState(false);
-  /** 앱 기준 나의 정보 (로그인, 클럽) - 로컬 저장 */
+  /** 앱 기준 나의 정보 (로그인) - 로컬 저장 */
   const [myInfo, setMyInfo] = useState<MyInfo>(() => ({ ...DEFAULT_MYINFO }));
   /** 이 경기에서 '나'로 선택한 참가자 id (승률 통계용) */
   const [myProfileMemberId, setMyProfileMemberId] = useState<string | null>(null);
@@ -253,10 +239,8 @@ export function GameView({ gameId }: { gameId: string | null }) {
   /** 경기 생성 전 확인 모달 (종료/진행 중인 경기 있을 때) */
   const [showRegenerateConfirm, setShowRegenerateConfirm] = useState(false);
   const [showWithdrawConfirm, setShowWithdrawConfirm] = useState(false);
-  const [withdrawStep, setWithdrawStep] = useState<"ask" | "sending" | "code" | "verifying">("ask");
-  const [withdrawCodeInput, setWithdrawCodeInput] = useState("");
+  const [withdrawStep, setWithdrawStep] = useState<"ask" | "verifying">("ask");
   const [withdrawError, setWithdrawError] = useState("");
-  const withdrawConfirmationRef = useRef<ConfirmationResult | null>(null);
   const [detailStep, setDetailStep] = useState<"people" | "draw" | "score" | "result">("people");
   const [finishedRosterOpen, setFinishedRosterOpen] = useState(false);
   const [joinLinkOpen, setJoinLinkOpen] = useState(false);
@@ -295,7 +279,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
   membersRef.current = members;
   matchesRef.current = matches;
   /** applyMyProfileToMembers에 넘길 나의 프로필 객체 (한 곳에서만 정의해 7곳에서 재사용) */
-  const myProfileForMembers = useMemo(() => ({ name: myInfo.name, gender: myInfo.gender, grade: myInfo.grade ?? "D", uid: myInfo.uid }), [myInfo.name, myInfo.gender, myInfo.grade, myInfo.uid]);
+  const myProfileForMembers = useMemo(() => ({ name: myInfo.name, gender: myInfo.gender, uid: myInfo.uid }), [myInfo.name, myInfo.gender, myInfo.uid]);
   useEffect(() => {
     scoreInputsRef.current = scoreInputs;
   }, [scoreInputs]);
@@ -354,7 +338,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
   /** 테이블 내 직접입력 행: 새 참가자 입력값 */
   const [newMemberName, setNewMemberName] = useState("");
   const [newMemberGender, setNewMemberGender] = useState<"M" | "F">("M");
-  const [newMemberGrade, setNewMemberGrade] = useState<Grade>("B");
 
   useLayoutEffect(() => {
     const applyLoadedGame = (data: ReturnType<typeof loadGame>) => {
@@ -394,7 +377,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
       setGameStartMethod(data.startMethod ?? "court");
       setSignupSlots(typeof data.signupSlots === "number" && data.signupSlots > 0 ? data.signupSlots : (loadedMode.maxPlayers ?? 8));
       setSignupOpen(data.signupOpen === true);
-      setGameClubName(typeof data.clubName === "string" ? data.clubName : "");
     };
 
     if (effectiveGameId === null) {
@@ -526,7 +508,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
         setGameStartMethod(merged.startMethod ?? "court");
         setSignupSlots(typeof merged.signupSlots === "number" && merged.signupSlots > 0 ? merged.signupSlots : (loadedMode.maxPlayers ?? 8));
         setSignupOpen(merged.signupOpen === true);
-        setGameClubName(typeof merged.clubName === "string" ? merged.clubName : "");
       }
       if (!inSaveResultCooldown) {
         setMatches(merged.matches);
@@ -583,7 +564,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
               uid,
               name: myInfo.name,
               gender: myInfo.gender,
-              grade: myInfo.grade,
             });
         const nowOnRoster = Boolean(uid && (joined.members ?? []).some((m) => m.linkedUid === uid));
         saveGame(localId, joined);
@@ -637,10 +617,10 @@ export function GameView({ gameId }: { gameId: string | null }) {
         setTimeout(() => setShareToast(null), 4000);
       });
     },
-    [router, enrollGameInMyList, myInfo.uid, myInfo.name, myInfo.gender, myInfo.grade]
+    [router, enrollGameInMyList, myInfo.uid, myInfo.name, myInfo.gender]
   );
 
-  /** 공유 링크(?share=...): 전화 로그인·프로필이 끝날 때까지 보관만. 인증을 건너뛰지 않음 */
+  /** 공유 링크(?share=...): 카카오 로그인·프로필이 끝날 때까지 보관만. 인증을 건너뛰지 않음 */
   useEffect(() => {
     if (typeof window === "undefined") return;
     const share = searchParams.get("share");
@@ -697,12 +677,12 @@ export function GameView({ gameId }: { gameId: string | null }) {
     sessionStorage.setItem("badminton_nav_view", navView);
   }, [navView]);
 
-  /** 전화 인증된 Auth만 로그인으로 인정. 이메일만 있는 세션은 끊는다. */
+  /** 카카오 로그인 세션만 인정한다. */
   useEffect(() => {
     let cancelled = false;
     let unsub: (() => void) | null = null;
     if (typeof window !== "undefined") {
-      setHadPhoneLogin(localStorage.getItem(HAD_PHONE_LOGIN_KEY) === "1");
+      setHadLogin(localStorage.getItem(HAD_LOGIN_KEY) === "1" || localStorage.getItem(HAD_PHONE_LOGIN_KEY) === "1");
     }
     ensureFirebase().then(() => {
       if (cancelled) return;
@@ -713,23 +693,22 @@ export function GameView({ gameId }: { gameId: string | null }) {
       }
       unsub = onAuthStateChanged(auth, (user) => {
         setAuthReady(true);
-        if (user && !user.phoneNumber) {
-          firebaseSignOut(auth).catch(() => {});
+        const uid = user?.uid ?? null;
+        const kakaoAccount = Boolean(uid && uid.startsWith("kakao_"));
+        if (user && !kakaoAccount) {
+          signOutKakao().catch(() => {});
           setAuthUid(null);
           setLoginGatePassed(false);
           setHasUploadedProfileAfterLogin(false);
           return;
         }
-        const uid = user?.uid ?? null;
-        const phone = user?.phoneNumber ?? undefined;
-        setAuthUid(uid);
-        const passed = Boolean(uid && phone);
-        setLoginGatePassed(passed);
-        if (passed && typeof window !== "undefined") {
-          localStorage.setItem(HAD_PHONE_LOGIN_KEY, "1");
-          setHadPhoneLogin(true);
+        setAuthUid(kakaoAccount ? uid : null);
+        setLoginGatePassed(kakaoAccount);
+        if (kakaoAccount && typeof window !== "undefined") {
+          localStorage.setItem(HAD_LOGIN_KEY, "1");
+          setHadLogin(true);
         }
-        if (!uid) {
+        if (!kakaoAccount) {
           setHasUploadedProfileAfterLogin(false);
           setProfileCheckDone(false);
           const cleared = { ...DEFAULT_MYINFO };
@@ -737,13 +716,11 @@ export function GameView({ gameId }: { gameId: string | null }) {
           saveMyInfo(cleared);
           return;
         }
-        if (phone) {
-          setMyInfo((prev) => {
-            const next = { ...prev, uid, phoneNumber: phone };
-            saveMyInfo(next);
-            return next;
-          });
-        }
+        setMyInfo((prev) => {
+          const next = { ...prev, uid: uid ?? undefined };
+          saveMyInfo(next);
+          return next;
+        });
       });
     });
     return () => {
@@ -759,7 +736,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
       return;
     }
     setProfileCheckDone(false);
-    const phone = getCurrentPhoneUser()?.phoneNumber;
     getRemoteProfile(authUid)
       .then((remote) => {
         if (remote) {
@@ -767,7 +743,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
             ...DEFAULT_MYINFO,
             ...remote,
             uid: authUid,
-            phoneNumber: phone ?? remote.phoneNumber,
           };
           if (!withUid.name) withUid.name = "";
           if (!withUid.gender) withUid.gender = "M";
@@ -776,10 +751,17 @@ export function GameView({ gameId }: { gameId: string | null }) {
           setHasUploadedProfileAfterLogin(true);
         } else {
           setMyInfo((prev) => {
-            const keepDraft = prev.uid === authUid && Boolean(prev.name?.trim() || prev.birthDate);
+            const keepDraft = prev.uid === authUid && Boolean(prev.name?.trim());
+            const nickname = typeof window !== "undefined" ? sessionStorage.getItem(KAKAO_NICKNAME_KEY) ?? "" : "";
+            const photo = typeof window !== "undefined" ? sessionStorage.getItem(KAKAO_PHOTO_KEY) ?? "" : "";
             const next: MyInfo = keepDraft
-              ? { ...prev, uid: authUid, phoneNumber: phone ?? prev.phoneNumber }
-              : { ...DEFAULT_MYINFO, uid: authUid, phoneNumber: phone };
+              ? { ...prev, uid: authUid }
+              : {
+                  ...DEFAULT_MYINFO,
+                  uid: authUid,
+                  name: nickname,
+                  profileImageUrl: photo || undefined,
+                };
             saveMyInfo(next);
             return next;
           });
@@ -796,10 +778,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
 
   /** 프로필 필수 항목 유무 (동기화 후 사용자가 지워도 검사) */
   const hasRequiredProfileFields = (): boolean => {
-    if (!myInfo.name?.trim()) return false;
-    const g = myInfo.grade ?? "D";
-    if (g !== "A" && g !== "B" && g !== "C" && g !== "D") return false;
-    return true;
+    return Boolean(myInfo.name?.trim());
   };
   /** 업로드까지 했고, 현재 프로필에 필수 항목이 모두 있으면 완성 (아이콘 채움·경기 방식/목록 이용 가능) */
   const isProfileComplete = hasUploadedProfileAfterLogin && hasRequiredProfileFields();
@@ -961,15 +940,9 @@ export function GameView({ gameId }: { gameId: string | null }) {
   const uploadProfileToFirestore = useCallback(async () => {
     const uid = getCurrentUserUid();
     if (!uid) return;
-    const phone = getCurrentPhoneUser()?.phoneNumber ?? myInfo.phoneNumber;
-    const toSave = { ...myInfo, uid, phoneNumber: phone };
+    const toSave = { ...myInfo, uid };
     if (!myInfo.name?.trim()) {
       setLoginMessage("이름을 입력해 주세요.");
-      setTimeout(() => setLoginMessage(null), 3000);
-      return;
-    }
-    if (!phone) {
-      setLoginMessage("전화번호 확인 후 저장해 주세요.");
       setTimeout(() => setLoginMessage(null), 3000);
       return;
     }
@@ -987,7 +960,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
   }, [myInfo]);
 
   const handleSignOut = useCallback(async () => {
-    await signOutPhone();
+    await signOutKakao();
     const cleared = { ...DEFAULT_MYINFO };
     setMyInfo(cleared);
     saveMyInfo(cleared);
@@ -995,11 +968,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
     setProfileCheckDone(false);
     setLoginGatePassed(false);
     setAuthUid(null);
-    setPhoneStep("idle");
-    setPhoneNumberInput("");
-    setPhoneCodeInput("");
-    setPhoneError("");
-    phoneConfirmationResultRef.current = null;
+    setKakaoError("");
   }, []);
 
   useEffect(() => {
@@ -1020,7 +989,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
       startMethod: gameStartMethod,
       signupSlots,
       signupOpen,
-      clubName: gameClubName || existing.clubName,
     });
     /** 로컬 저장 후, 공유 경기(shareId)면 Firestore 업로드. 빈 payload로 로컬/서버 덮어쓰기 방지(데이터 유실 방지). */
     const runSave = (id: string, data: GameData) => {
@@ -1060,7 +1028,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
         firestorePushTimeoutRef.current = null;
       }
     };
-  }, [effectiveGameId, members, matches, gameName, gameModeId, gameSettings, myProfileMemberId, selectedPlayingMatchIds, playingUpdatedAt, myInfo.name, myInfo.gender, myInfo.grade, mounted, isGameSummaryEditable, hasSavedScore, gameStartMethod, signupSlots, signupOpen, gameClubName]);
+  }, [effectiveGameId, members, matches, gameName, gameModeId, gameSettings, myProfileMemberId, selectedPlayingMatchIds, playingUpdatedAt, myInfo.name, myInfo.gender, mounted, isGameSummaryEditable, hasSavedScore, gameStartMethod, signupSlots, signupOpen]);
 
 
   /** 경기 생성 후 목록에 추가. 서버(sharedGames) 저장 성공 시에만 목록에 반영. 로그인·네트워크 필수. 오프라인 미지원. */
@@ -1094,13 +1062,11 @@ export function GameView({ gameId }: { gameId: string | null }) {
     const meName = myInfo.name.trim();
     const now = new Date();
     const slots = startMethod === "signup" ? Math.min(8, mode.maxPlayers) : mode.maxPlayers;
-    const meGrade: Grade = myInfo.grade === "A" || myInfo.grade === "B" || myInfo.grade === "C" ? myInfo.grade : "D";
     const meMember: Member | null = meName
       ? {
           id: createId(),
           name: meName,
           gender: myInfo.gender === "F" ? "F" : "M",
-          grade: meGrade,
           wins: 0,
           losses: 0,
           pointDiff: 0,
@@ -1111,7 +1077,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
       id: createId(),
       name,
       gender: "M",
-      grade: "D",
       wins: 0,
       losses: 0,
       pointDiff: 0,
@@ -1123,7 +1088,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
       if (meMember) {
         const mine = startMembers.findIndex((m) => m.name === meName);
         if (mine >= 0) {
-          startMembers[mine] = { ...startMembers[mine], gender: meMember.gender, grade: meMember.grade, linkedUid: creatorUid };
+          startMembers[mine] = { ...startMembers[mine], gender: meMember.gender, linkedUid: creatorUid };
           meId = startMembers[mine].id;
         } else if (startMembers.length < mode.maxPlayers) {
           startMembers = [meMember, ...startMembers];
@@ -1153,7 +1118,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
       startMethod,
       signupSlots: slots,
       signupOpen: startMethod === "signup",
-      clubName: myInfo.clubName?.trim() || null,
     };
     addSharedGame(payload)
       .then((newId) => {
@@ -1179,7 +1143,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
         setShareToast("저장에 실패했습니다. 네트워크를 확인하세요.");
         setTimeout(() => setShareToast(null), 3000);
       });
-  }, [gameModeId, myInfo.name, myInfo.clubName, myInfo.uid, myInfo.gender, myInfo.grade, syncGameListToFirebase, bumpApplyGeneration]);
+  }, [gameModeId, myInfo.name, myInfo.uid, myInfo.gender, syncGameListToFirebase, bumpApplyGeneration]);
 
   const handleShareGame = useCallback(() => {
     if (effectiveGameId === null) return;
@@ -1343,7 +1307,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
     uploadSharedGameIfNeeded(payload)
       .then((result) => applySharedWriteResult(result, payload, setLastFirestoreUploadBytes, setShareToast))
       .catch(() => {});
-  }, [effectiveGameId, gameModeId, gameName, gameSettings, members, matches, myProfileMemberId, myInfo.name, myInfo.gender, myInfo.grade, canManageGame, hasSavedScore]);
+  }, [effectiveGameId, gameModeId, gameName, gameSettings, members, matches, myProfileMemberId, myInfo.name, myInfo.gender, canManageGame, hasSavedScore]);
 
   const scoreLimit = Math.max(1, gameSettings.scoreLimit || 21);
   const scoreCap = maxEnterableScore(scoreLimit);
@@ -1448,7 +1412,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
           .catch(() => {});
       }, SAVE_RESULT_FIRESTORE_DEBOUNCE_MS);
     },
-    [matches, scoreInputs, scoreLimit, myProfileMemberId, myInfo.name, myInfo.gender, myInfo.grade, effectiveGameId, gameName, gameModeId, gameSettings, members, selectedPlayingMatchIds, isOnRoster, hasSavedScore]
+    [matches, scoreInputs, scoreLimit, myProfileMemberId, myInfo.name, myInfo.gender, effectiveGameId, gameName, gameModeId, gameSettings, members, selectedPlayingMatchIds, isOnRoster, hasSavedScore]
   );
 
   const updateScoreInput = useCallback((matchId: string, side: "s1" | "s2", value: string) => {
@@ -1458,7 +1422,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
     }));
   }, []);
 
-  const addMember = useCallback((name: string, gender: "M" | "F", grade: Grade) => {
+  const addMember = useCallback((name: string, gender: "M" | "F") => {
     if (!canManageGame) return;
     const trimmed = name.trim();
     if (!trimmed) return;
@@ -1468,7 +1432,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
     if (members.some((m) => m.name === trimmed)) return;
     rosterEditCooldownUntilRef.current = Date.now() + 1500;
     const newId = createId();
-    const newMember: Member = { id: newId, name: trimmed, gender, grade, wins: 0, losses: 0, pointDiff: 0 };
+    const newMember: Member = { id: newId, name: trimmed, gender, wins: 0, losses: 0, pointDiff: 0 };
     const nextMembers = [...members, newMember];
     setMembers(() => nextMembers);
     setRosterChangedSinceGenerate(true);
@@ -1486,7 +1450,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
     });
     saveGame(effectiveGameId, payload);
     /* Firestore 업로드는 디바운스 runSave에서 일괄 처리 */
-  }, [gameModeId, members, effectiveGameId, myProfileMemberId, myInfo.name, myInfo.gender, myInfo.grade, gameName, gameModeId, gameSettings, matches, selectedPlayingMatchIds, canManageGame, gameStartMethod, signupSlots]);
+  }, [gameModeId, members, effectiveGameId, myProfileMemberId, myInfo.name, myInfo.gender, gameName, gameModeId, gameSettings, matches, selectedPlayingMatchIds, canManageGame, gameStartMethod, signupSlots]);
 
   const addFriendsToRoster = useCallback((picked: FriendPerson[]) => {
     if (!canManageGame) return;
@@ -1500,7 +1464,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
         id: createId(),
         name,
         gender: person.gender,
-        grade: person.grade,
         wins: 0,
         losses: 0,
         pointDiff: 0,
@@ -1524,13 +1487,12 @@ export function GameView({ gameId }: { gameId: string | null }) {
       startMethod: gameStartMethod,
       signupSlots,
       signupOpen,
-      clubName: gameClubName || existing.clubName,
     });
     saveGame(effectiveGameId, payload);
-  }, [canManageGame, gameModeId, gameStartMethod, signupSlots, signupOpen, members, effectiveGameId, myProfileMemberId, myProfileForMembers, gameName, gameSettings, matches, selectedPlayingMatchIds, gameClubName]);
+  }, [canManageGame, gameModeId, gameStartMethod, signupSlots, signupOpen, members, effectiveGameId, myProfileMemberId, myProfileForMembers, gameName, gameSettings, matches, selectedPlayingMatchIds]);
 
   /** 프로필로 나 추가 시 사용: 나의 프로필에 내포된 UID로 연동(linkedUid) 멤버 추가 후 '나'로 설정 */
-  const addMemberAsMe = useCallback((name: string, gender: "M" | "F", grade: Grade) => {
+  const addMemberAsMe = useCallback((name: string, gender: "M" | "F") => {
     const trimmed = name.trim();
     if (!trimmed) return;
     const uid = myInfo.uid ?? getCurrentUserUid();
@@ -1540,7 +1502,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
     if (gameStartMethod === "signup" && !signupOpen) return;
     rosterEditCooldownUntilRef.current = Date.now() + 1500;
     const newId = createId();
-    const newMember: Member = { id: newId, name: trimmed, gender, grade, wins: 0, losses: 0, pointDiff: 0, linkedUid: uid ?? undefined };
+    const newMember: Member = { id: newId, name: trimmed, gender, wins: 0, losses: 0, pointDiff: 0, linkedUid: uid ?? undefined };
     const nextMembers = [...members, newMember];
     setMembers(() => nextMembers);
     setMyProfileMemberId(newId);
@@ -1559,7 +1521,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
     });
     saveGame(effectiveGameId, payload);
     /* Firestore 업로드는 디바운스 runSave에서 일괄 처리 */
-  }, [gameModeId, myInfo.uid, members, effectiveGameId, myInfo.name, myInfo.gender, myInfo.grade, gameName, gameModeId, gameSettings, matches, selectedPlayingMatchIds, gameStartMethod, signupSlots, signupOpen]);
+  }, [gameModeId, myInfo.uid, members, effectiveGameId, myInfo.name, myInfo.gender, gameName, gameModeId, gameSettings, matches, selectedPlayingMatchIds, gameStartMethod, signupSlots, signupOpen]);
 
   const removeMember = useCallback((id: string) => {
     const uid = myInfo.uid ?? getCurrentUserUid();
@@ -1585,11 +1547,11 @@ export function GameView({ gameId }: { gameId: string | null }) {
     });
     saveGame(effectiveGameId, payload);
     /* Firestore 업로드는 디바운스 runSave에서 일괄 처리 */
-  }, [members, effectiveGameId, myProfileMemberId, myInfo.name, myInfo.gender, myInfo.grade, myInfo.uid, gameName, gameModeId, gameSettings, matches, selectedPlayingMatchIds, canManageGame]);
+  }, [members, effectiveGameId, myProfileMemberId, myInfo.name, myInfo.gender, myInfo.uid, gameName, gameModeId, gameSettings, matches, selectedPlayingMatchIds, canManageGame]);
 
   /** 경기 결과 = 경기 현황(matches)만으로 산출 */
   const ranking = useMemo(
-    () => buildRankingFromMatchesOnly(matches, GRADE_ORDER),
+    () => buildRankingFromMatchesOnly(matches),
     [matches]
   );
 
@@ -1730,134 +1692,33 @@ export function GameView({ gameId }: { gameId: string | null }) {
               </span>
               드민턴 경기이사
             </p>
-            <h1 className="keep-line mt-8 text-3xl font-bold text-[#1d1d1f] tracking-tight">{hadPhoneLogin ? "로그인" : "계정 만들기"}</h1>
-            <p className="text-lg text-slate-600 leading-snug">전화번호를 넣으세요.</p>
-            <p className="text-lg text-slate-600 leading-snug">{hadPhoneLogin ? "인증문자를 받아 들어갑니다." : "처음이면 이름을 정합니다."}</p>
+            <h1 className="keep-line mt-8 text-3xl font-bold text-[#1d1d1f] tracking-tight">{hadLogin ? "로그인" : "시작하기"}</h1>
+            <p className="text-lg text-slate-600 leading-snug">카카오로 들어갑니다.</p>
+            <p className="text-lg text-slate-600 leading-snug">{hadLogin ? "쓰던 계정으로 이어집니다." : "처음이면 이름만 정하면 됩니다."}</p>
           </div>
           <div className="w-full space-y-1">
-            <div className="space-y-1">
-                  <p className="text-base text-slate-600 font-medium">전화번호</p>
-                  {phoneStep === "idle" && (
-                    <>
-                      <input
-                        type="tel"
-                        value={phoneNumberInput}
-                        onChange={(e) => {
-                          setPhoneNumberInput(e.target.value);
-                          setPhoneError("");
-                        }}
-                        placeholder="010-1234-5678"
-                        className="w-full min-h-12 px-3 py-2 rounded-2xl border border-slate-200 bg-white text-lg focus:outline-none focus:ring-2 focus:ring-[#0071e3]/25 focus:border-[#0071e3]"
-                        aria-label="전화번호"
-                      />
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const trimmed = phoneNumberInput.replace(/\s/g, "").trim();
-                          if (!trimmed || trimmed.replace(/\D/g, "").length < 10) {
-                            setPhoneError("올바른 전화번호를 입력해 주세요.");
-                            return;
-                          }
-                          setPhoneError("");
-                          setPhoneStep("sending");
-                          try {
-                            await ensureFirebase();
-                            const result = await startPhoneAuth(trimmed);
-                            phoneConfirmationResultRef.current = result;
-                            setPhoneStep("code");
-                            setPhoneCodeInput("");
-                          } catch (e: unknown) {
-                            let msg = "인증문자 전송에 실패했습니다.";
-                            const code = e && typeof e === "object" && "code" in e ? (e as { code: string }).code : "";
-                            if (code === "auth/configuration-not-found") {
-                              msg = "Firebase 콘솔에서 전화번호 로그인을 켜주세요. Authentication → Sign-in method → 전화번호 사용 설정, 그리고 허용 도메인에 이 사이트 주소를 추가해 주세요.";
-                            } else if (code === "auth/billing-not-enabled") {
-                              msg = "전화번호 로그인은 Firebase Blaze 요금제에서만 사용할 수 있습니다. Firebase 콘솔 → 프로젝트 설정 → 사용량 및 결제 → Blaze로 업그레이드 후 다시 시도해 주세요.";
-                            } else if (e instanceof Error) {
-                              msg = e.message;
-                            }
-                            setPhoneError(msg);
-                            setPhoneStep("idle");
-                          }
-                        }}
-                        className="keep-line w-full min-h-12 py-3 rounded-2xl text-lg font-semibold bg-[#0071e3] text-white hover:bg-[#0077ed] transition-colors btn-tap"
-                      >
-                        인증문자 보내기
-                      </button>
-                    </>
-                  )}
-                  {phoneStep === "sending" && (
-                    <p className="text-center text-base text-slate-500 py-2">전송 중...</p>
-                  )}
-                  {phoneStep === "code" && (
-                    <>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={6}
-                        value={phoneCodeInput}
-                        onChange={(e) => {
-                          setPhoneCodeInput(e.target.value.replace(/\D/g, "").slice(0, 6));
-                          setPhoneError("");
-                        }}
-                        placeholder="인증번호 6자리"
-                        className="w-full min-h-12 px-3 py-2 rounded-2xl border border-slate-200 bg-white text-lg font-numeric focus:outline-none focus:ring-2 focus:ring-[#0071e3]/25 focus:border-[#0071e3]"
-                        aria-label="인증번호"
-                      />
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            phoneConfirmationResultRef.current = null;
-                            setPhoneStep("idle");
-                            setPhoneCodeInput("");
-                            setPhoneError("");
-                          }}
-                          className="flex-1 min-h-12 py-3 rounded-2xl text-lg font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors btn-tap"
-                        >
-                          취소
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const code = phoneCodeInput.trim();
-                            if (code.length !== 6) {
-                              setPhoneError("인증번호 6자리를 입력해 주세요.");
-                              return;
-                            }
-                            const conf = phoneConfirmationResultRef.current;
-                            if (!conf) {
-                              setPhoneError("인증을 다시 시도해 주세요.");
-                              return;
-                            }
-                            setPhoneError("");
-                            setPhoneStep("sending");
-                            try {
-                              const { phoneNumber } = await confirmPhoneCode(conf, code);
-                              const uid = getCurrentUserUid();
-                              const nextInfo = { ...DEFAULT_MYINFO, ...myInfo, phoneNumber, uid: uid ?? undefined };
-                              setMyInfo(nextInfo);
-                              saveMyInfo(nextInfo);
-                              setPhoneStep("idle");
-                            } catch (e) {
-                              const msg = e instanceof Error ? e.message : "인증에 실패했습니다.";
-                              setPhoneError(msg);
-                              setPhoneStep("code");
-                            }
-                          }}
-                          className="flex-1 min-h-12 py-3 rounded-2xl text-lg font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed] transition-colors btn-tap"
-                        >
-                          인증 완료
-                        </button>
-                      </div>
-                    </>
-                  )}
-                  {phoneError && (
-                    <p className="text-base text-amber-600" role="alert">
-                      {phoneError}
-                    </p>
-                  )}
-                </div>
+            <button
+              type="button"
+              disabled={kakaoBusy}
+              onClick={() => {
+                setKakaoError("");
+                setKakaoBusy(true);
+                try {
+                  startKakaoLogin();
+                } catch (e: unknown) {
+                  setKakaoBusy(false);
+                  setKakaoError(e instanceof Error ? e.message : "카카오 로그인을 시작하지 못했습니다.");
+                }
+              }}
+              className="keep-line w-full min-h-12 py-3 rounded-2xl text-lg font-semibold bg-[#FEE500] text-[#191919] hover:bg-[#f5dc00] transition-colors btn-tap disabled:opacity-60"
+            >
+              {kakaoBusy ? "카카오로 이동 중..." : "카카오로 시작"}
+            </button>
+            {kakaoError && (
+              <p className="text-base text-amber-600" role="alert">
+                {kakaoError}
+              </p>
+            )}
 
             <p className="text-center pt-1">
               <a
@@ -1867,7 +1728,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
                 개인정보 처리방침
               </a>
             </p>
-            <p className="text-center text-base text-slate-500">이 사이트는 reCAPTCHA로 보호됩니다.</p>
           </div>
         </div>
       </div>
@@ -1892,12 +1752,11 @@ export function GameView({ gameId }: { gameId: string | null }) {
           <div className="text-center space-y-1">
             <h1 className="keep-line text-3xl font-bold text-[#1d1d1f] tracking-tight">나를 꾸미기</h1>
             <p className="text-lg text-slate-600 leading-snug">이름만 있으면 시작합니다.</p>
-            <p className="text-lg text-slate-600 leading-snug">사진과 클럽은 나중에 바꿔도 됩니다.</p>
+            <p className="text-lg text-slate-600 leading-snug">사진은 나중에 바꿔도 됩니다.</p>
           </div>
           <div className="w-full space-y-1">
             <ProfileDecorateForm
               info={myInfo}
-              phoneLabel={myInfo.phoneNumber ?? getCurrentPhoneUser()?.phoneNumber ?? ""}
               onChange={(next) => {
                 setMyInfo(next);
                 saveMyInfo(next);
@@ -1922,7 +1781,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
               onClick={handleSignOut}
               className="w-full min-h-12 py-3 rounded-2xl text-lg font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors btn-tap"
             >
-              다른 번호로
+              로그아웃
             </button>
             <p className="text-center pt-2">
               <a
@@ -1982,7 +1841,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
             }}
           >
             <p className="text-base text-slate-700 leading-tight">
-              경기를 고른 뒤 사람 모으는 방법을 고르면 경기가 열립니다. 나는 이미 들어가 있으니, 친구를 넣거나 카톡으로 보내세요. 4명이 되면 대진을 만듭니다. 와이파이 표식은 전화번호로 연동된 사람입니다. 점수는 연동된 사람만 적습니다.
+              경기를 고른 뒤 사람 모으는 방법을 고르면 경기가 열립니다. 나는 이미 들어가 있으니, 친구를 넣거나 카톡으로 보내세요. 4명이 되면 대진을 만듭니다. 와이파이 표식은 카카오로 연동된 사람입니다. 점수는 연동된 사람만 적습니다.
             </p>
             <button
               type="button"
@@ -2012,7 +1871,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
               내 경기에서 카드를 누르면 이어서 할 수 있습니다. 링크를 받은 사람은 바로 경기로 들어가고, 자리가 있으면 명단에도 들어갑니다. 점수가 난 뒤에도 연동된 사람이 명단과 대진을 관리합니다.
             </p>
             <p className="mt-0.5 text-base text-slate-500 leading-tight">
-              와이파이 표식은 계정 연동입니다. 남은 경기가 0이면 순위가 확정되고, 성적 화면을 찍어 보내면 됩니다. 만든이가 경기를 삭제하면 다른 사람 목록에서도 사라집니다. 참여자가 빼기를 누르면 그 경기에서 나갑니다.
+              와이파이 표식은 카카오로 연동된 사람입니다. 남은 경기가 0이면 순위가 확정되고, 성적 화면을 찍어 보내면 됩니다. 만든이가 경기를 삭제하면 다른 사람 목록에서도 사라집니다. 참여자가 빼기를 누르면 그 경기에서 나갑니다.
             </p>
             <button
               type="button"
@@ -2031,179 +1890,83 @@ export function GameView({ gameId }: { gameId: string | null }) {
             className="fixed inset-0 z-30 bg-black/20"
             aria-hidden
             onClick={() => {
-              if (withdrawStep === "sending" || withdrawStep === "verifying") return;
+              if (withdrawStep === "verifying") return;
               setShowWithdrawConfirm(false);
               setWithdrawStep("ask");
-              setWithdrawCodeInput("");
               setWithdrawError("");
-              withdrawConfirmationRef.current = null;
             }}
           />
           <div
             className="fixed left-1/2 top-1/2 z-40 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-white p-2 shadow-[0_12px_32px_rgba(47,91,160,0.16)] border border-[#e8eef6]"
             onTouchStart={(e) => { overlayTouchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
             onTouchEnd={(e) => {
-              if (withdrawStep === "sending" || withdrawStep === "verifying") return;
+              if (withdrawStep === "verifying") return;
               const dy = e.changedTouches[0].clientY - overlayTouchStartRef.current.y;
               const dx = e.changedTouches[0].clientX - overlayTouchStartRef.current.x;
               if (dy > 50 && Math.abs(dy) > Math.abs(dx)) {
                 setShowWithdrawConfirm(false);
                 setWithdrawStep("ask");
-                setWithdrawCodeInput("");
                 setWithdrawError("");
-                withdrawConfirmationRef.current = null;
               }
             }}
           >
-            {withdrawStep === "ask" || withdrawStep === "sending" ? (
-              <>
-                <p className="text-base text-slate-800 font-medium">계정을 탈퇴할까요?</p>
-                <p className="mt-0.5 text-base text-slate-500 leading-tight">
-                  프로필, 경기 목록, 내가 만든 공유 경기가 삭제됩니다. 참여만 한 경기의 원본은 남습니다. 확인하면 로그인한 전화번호로 인증번호를 다시 보냅니다.
-                </p>
-                {withdrawStep === "sending" ? (
-                  <p className="mt-2 text-center text-base text-slate-500 py-2">인증번호 보내는 중...</p>
-                ) : (
-                  <div className="mt-1 flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowWithdrawConfirm(false);
-                        setWithdrawStep("ask");
-                        setWithdrawCodeInput("");
-                        setWithdrawError("");
-                        withdrawConfirmationRef.current = null;
-                      }}
-                      className="flex-1 py-1 rounded-xl text-base font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
-                    >
-                      취소
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setWithdrawError("");
-                        setWithdrawStep("sending");
-                        try {
-                          await ensureFirebase();
-                          const result = await startPhoneReauth();
-                          withdrawConfirmationRef.current = result;
-                          setWithdrawCodeInput("");
-                          setWithdrawStep("code");
-                        } catch (e: unknown) {
-                          const code = e && typeof e === "object" && "code" in e ? (e as { code: string }).code : "";
-                          let msg = e instanceof Error ? e.message : "인증문자 전송에 실패했습니다.";
-                          if (code === "auth/too-many-requests") msg = "잠시 뒤에 다시 받아 주세요.";
-                          setWithdrawError(msg);
-                          setWithdrawStep("ask");
-                        }
-                      }}
-                      className="flex-1 py-1 rounded-xl text-base font-medium bg-red-600 text-white hover:bg-red-700 transition-colors"
-                    >
-                      인증번호 받기
-                    </button>
-                  </div>
-                )}
-              </>
+            <p className="text-base text-slate-800 font-medium">계정을 탈퇴할까요?</p>
+            <p className="mt-0.5 text-base text-slate-500 leading-tight">
+              프로필, 경기 목록, 내가 만든 공유 경기가 삭제됩니다. 참여만 한 경기의 원본은 남습니다.
+            </p>
+            {withdrawStep === "verifying" ? (
+              <p className="mt-2 text-center text-base text-slate-500 py-2">탈퇴하는 중...</p>
             ) : (
-              <>
-                <p className="text-base text-slate-800 font-medium">인증번호를 입력하세요</p>
-                <p className="mt-0.5 text-base text-slate-500 leading-tight">
-                  로그인한 전화번호로 보낸 인증번호가 맞으면 탈퇴합니다.
-                </p>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={withdrawCodeInput}
-                  onChange={(e) => {
-                    setWithdrawCodeInput(e.target.value.replace(/\D/g, "").slice(0, 6));
+              <div className="mt-1 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowWithdrawConfirm(false);
+                    setWithdrawStep("ask");
                     setWithdrawError("");
                   }}
-                  placeholder="인증번호 6자리"
-                  className="mt-2 w-full min-h-12 px-3 py-2 rounded-2xl border border-slate-200 bg-white text-lg font-numeric focus:outline-none focus:ring-2 focus:ring-[#0071e3]/25 focus:border-[#0071e3]"
-                  aria-label="탈퇴 인증번호"
-                  disabled={withdrawStep === "verifying"}
-                />
-                {withdrawStep === "verifying" ? (
-                  <p className="mt-2 text-center text-base text-slate-500 py-2">확인 중...</p>
-                ) : (
-                  <div className="mt-2 flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowWithdrawConfirm(false);
+                  className="flex-1 py-1 rounded-xl text-base font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setWithdrawError("");
+                    setWithdrawStep("verifying");
+                    try {
+                      const result = await deleteCurrentAccount();
+                      if (!result.ok) {
+                        setWithdrawError(result.message ?? "탈퇴에 실패했습니다.");
                         setWithdrawStep("ask");
-                        setWithdrawCodeInput("");
-                        setWithdrawError("");
-                        withdrawConfirmationRef.current = null;
-                      }}
-                      className="flex-1 py-1 rounded-xl text-base font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
-                    >
-                      취소
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const code = withdrawCodeInput.trim();
-                        if (code.length !== 6) {
-                          setWithdrawError("인증번호 6자리를 입력해 주세요.");
-                          return;
-                        }
-                        const conf = withdrawConfirmationRef.current;
-                        if (!conf) {
-                          setWithdrawError("인증번호를 다시 받아 주세요.");
-                          setWithdrawStep("ask");
-                          return;
-                        }
-                        setWithdrawError("");
-                        setWithdrawStep("verifying");
-                        try {
-                          await confirmPhoneReauth(conf, code);
-                          const result = await deleteCurrentAccount();
-                          if (!result.ok) {
-                            setWithdrawError(result.message ?? "탈퇴에 실패했습니다.");
-                            setWithdrawStep("code");
-                            return;
-                          }
-                          for (const id of loadGameList()) {
-                            removeGameFromList(id);
-                          }
-                          saveGameList([]);
-                          refreshListDisplay();
-                          const cleared = { ...DEFAULT_MYINFO };
-                          setMyInfo(cleared);
-                          saveMyInfo(cleared);
-                          setHasUploadedProfileAfterLogin(false);
-                          setLoginGatePassed(false);
-                          setAuthUid(null);
-                          setPhoneStep("idle");
-                          setPhoneNumberInput("");
-                          setPhoneCodeInput("");
-                          setPhoneError("");
-                          phoneConfirmationResultRef.current = null;
-                          setShowWithdrawConfirm(false);
-                          setWithdrawStep("ask");
-                          setWithdrawCodeInput("");
-                          setWithdrawError("");
-                          withdrawConfirmationRef.current = null;
-                          setShareToast("계정을 탈퇴했습니다.");
-                          setTimeout(() => setShareToast(null), 3000);
-                        } catch (e: unknown) {
-                          const errCode = e && typeof e === "object" && "code" in e ? (e as { code: string }).code : "";
-                          let msg = e instanceof Error ? e.message : "인증에 실패했습니다.";
-                          if (errCode === "auth/invalid-verification-code") msg = "인증번호가 올바르지 않습니다.";
-                          if (errCode === "auth/code-expired") msg = "인증번호가 만료되었습니다. 다시 받아 주세요.";
-                          setWithdrawError(msg);
-                          setWithdrawStep("code");
-                        }
-                      }}
-                      className="flex-1 py-1 rounded-xl text-base font-medium bg-red-600 text-white hover:bg-red-700 transition-colors"
-                    >
-                      탈퇴
-                    </button>
-                  </div>
-                )}
-              </>
+                        return;
+                      }
+                      for (const id of loadGameList()) {
+                        removeGameFromList(id);
+                      }
+                      saveGameList([]);
+                      refreshListDisplay();
+                      const cleared = { ...DEFAULT_MYINFO };
+                      setMyInfo(cleared);
+                      saveMyInfo(cleared);
+                      setHasUploadedProfileAfterLogin(false);
+                      setLoginGatePassed(false);
+                      setAuthUid(null);
+                      setShowWithdrawConfirm(false);
+                      setWithdrawStep("ask");
+                      setWithdrawError("");
+                      setShareToast("계정을 탈퇴했습니다.");
+                      setTimeout(() => setShareToast(null), 3000);
+                    } catch (e: unknown) {
+                      setWithdrawError(e instanceof Error ? e.message : "탈퇴에 실패했습니다.");
+                      setWithdrawStep("ask");
+                    }
+                  }}
+                  className="flex-1 py-1 rounded-xl text-base font-medium bg-red-600 text-white hover:bg-red-700 transition-colors"
+                >
+                  탈퇴
+                </button>
+              </div>
             )}
             {withdrawError && (
               <p className="mt-2 text-base text-amber-600" role="alert">
@@ -2551,7 +2314,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
                   startMethod: gameStartMethod,
                   signupSlots,
                   signupOpen,
-                  clubName: gameClubName || existing.clubName,
                 });
                 saveGame(effectiveGameId, payload);
                 if (typeof navigator !== "undefined" && navigator.onLine) {
@@ -2632,7 +2394,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
             <div className="px-4 py-3 space-y-3">
               <p className="text-base text-slate-600">
                 {gameMode.label} · 만든이 {loadGame(effectiveGameId ?? "").createdByName || myInfo.name || "-"}
-                {gameClubName.trim() ? ` · ${gameClubName.trim()}` : ""}
               </p>
               <p className="text-lg font-medium text-slate-800">
                 {members.length < gameMode.minPlayers
@@ -2763,7 +2524,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
                     url={Boolean((myInfo.uid ?? getCurrentUserUid()) && m.linkedUid && (myInfo.uid ?? getCurrentUserUid()) === m.linkedUid) ? myInfo.profileImageUrl : undefined}
                     name={m.name}
                     gender={m.gender}
-                    grade={m.grade}
                     size={64}
                     linked={Boolean(m.linkedUid)}
                   />
@@ -2794,7 +2554,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                       if (!isOnRoster && signupOpen) {
                         const name = myInfo.name?.trim();
                         if (!name) return;
-                        addMemberAsMe(name, myInfo.gender ?? "M", myInfo.grade ?? "D");
+                        addMemberAsMe(name, myInfo.gender ?? "M");
                         if (effectiveGameId != null) enrollGameInMyList(effectiveGameId);
                         return;
                       }
@@ -2866,12 +2626,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
                   <button type="button" onClick={() => setNewMemberGender("M")} className={`flex-1 min-h-12 rounded-2xl text-lg btn-tap ${newMemberGender === "M" ? "bg-[#0071e3] text-white" : "bg-slate-100 text-slate-700"}`}>남자</button>
                   <button type="button" onClick={() => setNewMemberGender("F")} className={`flex-1 min-h-12 rounded-2xl text-lg btn-tap ${newMemberGender === "F" ? "bg-[#0071e3] text-white" : "bg-slate-100 text-slate-700"}`}>여자</button>
                 </div>
-                <p className="text-base text-slate-500">급수: A가 가장 높고, D가 처음입니다.</p>
-                <div className="grid grid-cols-4 gap-2">
-                  {(["A", "B", "C", "D"] as Grade[]).map((g) => (
-                    <button key={g} type="button" onClick={() => setNewMemberGrade(g)} className={`min-h-12 rounded-2xl text-lg font-semibold btn-tap ${newMemberGrade === g ? "bg-[#0071e3] text-white" : "bg-slate-100 text-slate-700"}`}>{g}</button>
-                  ))}
-                </div>
                 <button
                   type="button"
                   onClick={() => {
@@ -2884,7 +2638,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                       alert(`경기 인원은 최대 ${gameMode.maxPlayers}명까지입니다.`);
                       return;
                     }
-                    addMember(trimmed, newMemberGender, newMemberGrade);
+                    addMember(trimmed, newMemberGender);
                     setNewMemberName("");
                   }}
                   className="w-full min-h-12 rounded-2xl text-lg font-semibold text-white bg-[#0071e3] hover:bg-[#0077ed] transition-colors btn-tap"
@@ -2919,7 +2673,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                     alert(`경기 인원은 최대 ${gameMode.maxPlayers}명까지입니다.`);
                     return;
                   }
-                  addMemberAsMe(name, myInfo.gender ?? "M", myInfo.grade ?? "D");
+                  addMemberAsMe(name, myInfo.gender ?? "M");
                   if (effectiveGameId != null) {
                     enrollGameInMyList(effectiveGameId);
                   }
@@ -3152,7 +2906,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
           <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
             <div className="px-3 py-2 border-b border-[#d7e0ec]">
               <h3 className="text-lg font-semibold text-slate-900">경기 결과</h3>
-              <p className="text-base text-slate-600 mt-1">이긴 횟수가 많은 사람이 위에 있습니다. 같으면 점수 차이, 그다음 급수로 정합니다.</p>
+              <p className="text-base text-slate-600 mt-1">이긴 횟수가 많은 사람이 위에 있습니다. 같으면 점수 차이로 정합니다.</p>
               {rankingConfirmed ? (
                 <p className="text-base font-semibold text-slate-800 mt-1">순위 확정 · 남은 경기 0</p>
               ) : (
@@ -3223,7 +2977,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
                       url={Boolean((myInfo.uid ?? getCurrentUserUid()) && m.linkedUid && (myInfo.uid ?? getCurrentUserUid()) === m.linkedUid) ? myInfo.profileImageUrl : undefined}
                       name={m.name}
                       gender={m.gender}
-                      grade={m.grade}
                       size={60}
                       linked={Boolean(m.linkedUid)}
                     />
@@ -3267,15 +3020,14 @@ export function GameView({ gameId }: { gameId: string | null }) {
             {!isProfileComplete && (
               <p className="text-lg text-slate-600 px-1">이름을 저장하면 경기를 이용할 수 있습니다.</p>
             )}
-            {/* 로그인 상태: 전화번호 + 로그아웃 */}
+            {/* 로그인 상태: 카카오 + 로그아웃 */}
             {loginGatePassed && (
               <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
                 <div className="px-3 py-3 flex items-center gap-3">
-                  <ProfileAvatar url={myInfo.profileImageUrl} name={myInfo.name} gender={myInfo.gender} grade={myInfo.grade ?? "D"} size={80} linked />
+                  <ProfileAvatar url={myInfo.profileImageUrl} name={myInfo.name} gender={myInfo.gender} size={80} linked />
                   <div className="min-w-0 flex-1">
-                    <p className="text-base text-slate-600">전화번호 로그인</p>
+                    <p className="text-base text-slate-600">카카오 로그인</p>
                     <p className="text-lg font-semibold text-slate-900 truncate">{myInfo.name || "이름 없음"}</p>
-                    <p className="text-base text-slate-600 truncate">{myInfo.clubName?.trim() || "클럽 없음"}</p>
                   </div>
                   <button
                     type="button"
@@ -3355,11 +3107,11 @@ export function GameView({ gameId }: { gameId: string | null }) {
             <details className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
               <summary className="keep-line min-h-12 px-3 py-3 text-lg font-semibold text-slate-900 cursor-pointer">사용법</summary>
               <ul className="px-3 pb-3 text-base text-slate-700 leading-snug list-disc pl-8 space-y-1">
-                <li>전화번호로 계정을 만들고, 이름만 정하면 됩니다.</li>
+                <li>카카오로 들어오고, 이름만 정하면 됩니다.</li>
                 <li>나에서 친구를 모아 두면, 경기에서 바로 넣습니다.</li>
                 <li>경기 만들기에서 경기를 고르고, 사람 모으는 방법을 고릅니다.</li>
                 <li>사람에서 친구를 모으고, 4명이 되면 대진을 만듭니다.</li>
-                <li>와이파이 표식은 전화번호로 연동된 사람입니다. 점수는 연동된 사람만 적습니다.</li>
+                <li>와이파이 표식은 카카오로 연동된 사람입니다. 점수는 연동된 사람만 적습니다.</li>
                 <li>점수에서 점수를 적고, 남은 경기가 0이면 순위가 확정됩니다.</li>
                 <li>순위가 확정되면 성적 화면을 찍거나 카톡으로 보내면 됩니다.</li>
               </ul>
@@ -3398,9 +3150,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
                     type="button"
                     onClick={() => {
                       setWithdrawStep("ask");
-                      setWithdrawCodeInput("");
                       setWithdrawError("");
-                      withdrawConfirmationRef.current = null;
                       setShowWithdrawConfirm(true);
                     }}
                     className="w-full min-h-12 px-4 py-3 rounded-2xl text-lg font-medium bg-red-50 text-red-700 hover:bg-red-100 transition-colors btn-tap"
@@ -3441,7 +3191,6 @@ export function GameView({ gameId }: { gameId: string | null }) {
           <div className="flex-1 min-h-0 overflow-y-auto scrollbar-hide-y px-2.5 py-1 space-y-1" data-scrollbar-hide style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}>
             <ProfileDecorateForm
               info={myInfo}
-              phoneLabel={myInfo.phoneNumber ?? getCurrentPhoneUser()?.phoneNumber ?? ""}
               onChange={(next) => {
                 setMyInfo(next);
                 saveMyInfo(next);

@@ -58,7 +58,7 @@ export function FriendPicker({
                     className="w-full min-h-12 flex items-center gap-3 py-2 text-left btn-tap"
                   >
                     <span className={`w-7 h-7 rounded-lg border-2 ${on ? "bg-[#0071e3] border-[#0071e3]" : "border-slate-300"}`} />
-                    <ProfileAvatar name={person.name} gender={person.gender} grade={person.grade} size={60} />
+                    <ProfileAvatar name={person.name} gender={person.gender} size={60} />
                     <span className="text-lg text-slate-800">{person.name}</span>
                   </button>
                 </li>

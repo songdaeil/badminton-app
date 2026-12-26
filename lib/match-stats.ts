@@ -106,17 +106,17 @@ export function resolveMyProfileMemberId(
   return byName?.id ?? null;
 }
 
-/** 내 프로필 멤버에만 이름·성별·급수 반영. 저장 시 단일 소스로 사용. */
+/** 내 프로필 멤버에만 이름·성별 반영. 저장 시 단일 소스로 사용. */
 export function applyMyProfileToMembers(
   members: Member[],
   myProfileMemberId: string | null,
-  myInfo: { name?: string; gender?: "M" | "F"; grade?: string; uid?: string | null }
+  myInfo: { name?: string; gender?: "M" | "F"; uid?: string | null }
 ): Member[] {
   if (!myProfileMemberId) return members;
   return members.map((m) => {
     if (m.id !== myProfileMemberId) return m;
     if (m.linkedUid && myInfo.uid && m.linkedUid !== myInfo.uid) return m;
-    return { ...m, name: myInfo.name ?? m.name, gender: (myInfo.gender as "M" | "F") ?? m.gender, grade: (myInfo.grade as Member["grade"]) ?? m.grade };
+    return { ...m, name: myInfo.name ?? m.name, gender: (myInfo.gender as "M" | "F") ?? m.gender };
   });
 }
 
@@ -156,10 +156,7 @@ export function recomputeMemberStatsFromMatches(members: Member[], matches: Matc
 }
 
 /** 경기 결과 전용: 경기 현황(matches)만으로 참가 멤버와 승/패/득실차 산출 */
-export function buildRankingFromMatchesOnly(
-  matches: Match[],
-  gradeOrder: Record<string, number>
-): Member[] {
+export function buildRankingFromMatchesOnly(matches: Match[]): Member[] {
   const byId = new Map<string, Member>();
   const stats: Record<string, { wins: number; losses: number; pointDiff: number }> = {};
   for (const match of matches) {
@@ -208,6 +205,6 @@ export function buildRankingFromMatchesOnly(
   return list.sort((a, b) => {
     if (b.wins !== a.wins) return b.wins - a.wins;
     if (b.pointDiff !== a.pointDiff) return b.pointDiff - a.pointDiff;
-    return (gradeOrder[a.grade] ?? 0) - (gradeOrder[b.grade] ?? 0);
+    return a.name.localeCompare(b.name, "ko");
   });
 }

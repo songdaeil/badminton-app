@@ -1,4 +1,4 @@
-const FALLBACK_ADMIN_UID = "oPS1nFsbqSWsYmHywBsrqqnofia2";
+const FALLBACK_ADMIN_UID = "kakao_4753594569";
 
 export function getAdminUid(): string {
   const fromEnv = (process.env.NEXT_PUBLIC_ADMIN_UID ?? "").trim();

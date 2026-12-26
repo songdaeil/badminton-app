@@ -18,12 +18,12 @@ function toStoredProfile(info: MyInfo): Record<string, string | null | FriendPer
   return {
     name: info.name ?? "",
     gender: info.gender ?? "M",
-    grade: info.grade ?? null,
     profileImageUrl: info.profileImageUrl ?? null,
     phoneNumber: info.phoneNumber ?? null,
-    birthDate: info.birthDate ?? null,
-    clubName: info.clubName ?? null,
     friends: info.friends ?? [],
+    grade: null,
+    birthDate: null,
+    clubName: null,
   };
 }
 
@@ -39,7 +39,6 @@ function parseFriends(raw: unknown): FriendPerson[] {
       id: typeof o.id === "string" && o.id ? o.id : name,
       name,
       gender: o.gender === "F" ? "F" : "M",
-      grade: o.grade === "A" || o.grade === "B" || o.grade === "C" ? o.grade : "D",
     });
   }
   return friends;
@@ -50,20 +49,16 @@ function fromStoredProfile(raw: unknown): MyInfo | null {
   const o = raw as Record<string, unknown>;
   const name = typeof o.name === "string" ? o.name : "";
   const gender = o.gender === "F" ? "F" : "M";
-  const grade = o.grade === "A" || o.grade === "B" || o.grade === "C" || o.grade === "D" ? o.grade : "D";
   return {
     name,
     gender,
-    grade,
     profileImageUrl: typeof o.profileImageUrl === "string" && o.profileImageUrl ? o.profileImageUrl : undefined,
     phoneNumber: typeof o.phoneNumber === "string" && o.phoneNumber ? o.phoneNumber : undefined,
-    birthDate: typeof o.birthDate === "string" && o.birthDate ? o.birthDate : undefined,
-    clubName: typeof o.clubName === "string" && o.clubName ? o.clubName : undefined,
     friends: parseFriends(o.friends),
   };
 }
 
-/** 현재 로그인한 사용자 UID (이메일/전화번호 로그인 공통) */
+/** 현재 로그인한 사용자 UID */
 export function getCurrentUserUid(): string | null {
   return getAuthInstance()?.currentUser?.uid ?? null;
 }
