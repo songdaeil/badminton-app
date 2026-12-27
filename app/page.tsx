@@ -310,6 +310,8 @@ export function GameView({ gameId }: { gameId: string | null }) {
   /** 방금 Firestore에 업로드한 용량(바이트). 공유 경기 열람 시 표시 */
   const [lastFirestoreUploadBytes, setLastFirestoreUploadBytes] = useState<number | null>(null);
   const effectiveGameId = gameId ?? selectedGameId;
+  /** 이 경기 id의 명단·대진이 state에 올라온 뒤에만 저장한다. 경기 전환 직후 이전 경기 state가 새 경기에 덮어쓰이지 않게 한다. */
+  const [hydratedGameId, setHydratedGameId] = useState<string | null>(null);
   /** 경기 상세에서 만든이(createdByUid 일치)만 요약·명단 수정·대진 생성 가능 */
   const isGameOwner = useMemo(() => {
     if (effectiveGameId == null) return false;
@@ -392,11 +394,13 @@ export function GameView({ gameId }: { gameId: string | null }) {
       setMyProfileMemberId(null);
       setHighlightMemberId(null);
       setRosterChangedSinceGenerate(true);
+      setHydratedGameId(null);
       setMounted(true);
       return;
     }
     const id = effectiveGameId;
     applyLoadedGame(loadGame(id));
+    setHydratedGameId(id);
     setMounted(true);
     let cancelled = false;
     (async () => {
@@ -973,6 +977,9 @@ export function GameView({ gameId }: { gameId: string | null }) {
 
   useEffect(() => {
     if (!mounted || effectiveGameId === null) return;
+    if (hydratedGameId !== effectiveGameId) {
+      return;
+    }
     const existing = loadGame(effectiveGameId);
     const membersToSave = hasSavedScore
       ? members
@@ -1028,7 +1035,7 @@ export function GameView({ gameId }: { gameId: string | null }) {
         firestorePushTimeoutRef.current = null;
       }
     };
-  }, [effectiveGameId, members, matches, gameName, gameModeId, gameSettings, myProfileMemberId, selectedPlayingMatchIds, playingUpdatedAt, myInfo.name, myInfo.gender, mounted, isGameSummaryEditable, hasSavedScore, gameStartMethod, signupSlots, signupOpen]);
+  }, [effectiveGameId, hydratedGameId, members, matches, gameName, gameModeId, gameSettings, myProfileMemberId, selectedPlayingMatchIds, playingUpdatedAt, myInfo.name, myInfo.gender, mounted, isGameSummaryEditable, hasSavedScore, gameStartMethod, signupSlots, signupOpen]);
 
 
   /** 경기 생성 후 목록에 추가. 서버(sharedGames) 저장 성공 시에만 목록에 반영. 로그인·네트워크 필수. 오프라인 미지원. */
