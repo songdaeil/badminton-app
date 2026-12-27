@@ -1,9 +1,9 @@
 import type { Match, Member, SavedRecord } from "@/app/types";
-import type { GameData, GameSettings } from "./game-storage";
+import { DEFAULT_GAME_SETTINGS, type GameData, type GameSettings } from "./game-storage";
 import { GAME_MODES } from "./game-logic";
 import {
   gameHasRecordedScore, isFinishedScore, isRankingConfirmed, matchPlayersOnRoster,
-  matchScoreSaveError, recomputeMemberStatsFromMatches, rosterOutOfSyncWithDraw,
+  isValidScoreLimit, matchScoreSaveError, recomputeMemberStatsFromMatches, rosterOutOfSyncWithDraw,
 } from "./match-stats";
 
 export type GameEdit =
@@ -107,7 +107,7 @@ export function applyGameEdit(game: GameData, { id, edit }: PendingEdit, uid: st
       if (!matchPlayersOnRoster(match, members) || rosterOutOfSyncWithDraw(members, matches)) {
         return reject("명단이 바뀌었습니다. 먼저 대진을 다시 만들어 주세요.");
       }
-      const error = matchScoreSaveError(edit.score1, edit.score2, game.gameSettings?.scoreLimit ?? 21);
+      const error = matchScoreSaveError(edit.score1, edit.score2, game.gameSettings?.scoreLimit ?? DEFAULT_GAME_SETTINGS.scoreLimit);
       if (error) return reject(error);
       matches = matches.map(m => m.id === match.id ? {
         ...m, score1: edit.score1, score2: edit.score2, scoreVersion: id,
@@ -129,13 +129,21 @@ export function applyGameEdit(game: GameData, { id, edit }: PendingEdit, uid: st
     }
     case "settings": {
       if (!owner) return reject("경기 설정은 만든이만 바꿀 수 있습니다.");
+      const settings = game.gameSettings ?? DEFAULT_GAME_SETTINGS;
+      const limit = edit.fields?.scoreLimit;
+      if (limit !== undefined) {
+        if (!isValidScoreLimit(limit)) return reject("한 경기 점수는 1~99 사이의 정수로 입력하세요.");
+        if (gameHasRecordedScore(matches) && limit !== settings.scoreLimit) {
+          return reject("첫 점수가 저장되어 한 경기 점수를 바꿀 수 없습니다.");
+        }
+      }
       if (edit.slots != null && (edit.slots < Math.max(4, members.length) || edit.slots > 12)) {
         return reject("현재 인원과 정원을 확인해 주세요.");
       }
       if (edit.open && isRankingConfirmed(members, matches)) return reject("종료한 경기는 신청을 받지 않습니다.");
       return { game: {
         ...game, gameName: edit.name ?? game.gameName,
-        gameSettings: game.gameSettings && { ...game.gameSettings, ...edit.fields },
+        gameSettings: { ...settings, ...edit.fields },
         signupSlots: edit.slots ?? game.signupSlots, signupOpen: edit.open ?? game.signupOpen,
       } };
     }

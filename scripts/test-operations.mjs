@@ -157,14 +157,67 @@ test("06, 08 · 교체 전 점수 보존, 남은 경기 완료 후 확정, 연�
   assert.equal(apply(base, {kind:"remove",memberId:"B"}).game.members.length, 3);
 });
 
-test("11 · 명단 밖 만든이 점수 입력, 관람자 제한, 목표 점수와 듀스", () => {
+test("11 · 명단 밖 만든이 점수 입력과 관람자 제한", () => {
   const roster = players(12).map(p => member(p.name));
   const game = { ...base, members: roster, matches: draw(roster), createdByUid:"Z" };
   const item = score(game.matches[0], "saved");
   assert.equal(applyGameEdit(game, item, "Z").game.matches[0].score1,21);
   assert(applyGameEdit(game, item, "Y").error);
-  for (const [a,b] of [[1,0],[21,20],[22,1],[30,0],[22.3,20],[31,29]]) assert(stats.matchScoreSaveError(a,b,21));
-  for (const [a,b] of [[21,0],[21,19],[22,20],[30,28],[29,30]]) assert.equal(stats.matchScoreSaveError(a,b,21), null);
+});
+
+test("설정한 점수에 먼저 도달한 팀만 승리하며 듀스와 동점은 허용하지 않는다", () => {
+  for (const limit of [1, 11, 15, 21, 25, 30, 99]) {
+    assert.equal(stats.maxEnterableScore(limit), limit);
+    for (let a = 0; a <= limit + 1; a++) {
+      for (let b = 0; b <= limit + 1; b++) {
+        const accepted = stats.matchScoreSaveError(a, b, limit) === null;
+        assert.equal(accepted, a !== b && Math.max(a, b) === limit, `${limit}점 경기 ${a} 대 ${b}`);
+      }
+    }
+  }
+  for (const [a, b] of [[22,20], [30,29], [21,-1], [20.5,21], [NaN,21]]) {
+    assert(stats.matchScoreSaveError(a,b,21));
+  }
+});
+
+test("첫 점수부터 목표점을 고정하고, 동시에 도착한 설정 변경과 잘못된 정정을 거절한다", async () => {
+  const settings = limit => ({ kind: "settings", fields: { scoreLimit: limit } });
+  for (const limit of [0, -1, 1.5, 100]) assert(apply(active, settings(limit)).error);
+  assert(apply(active, settings(15), "B").error);
+  const game = apply(active, settings(15)).game;
+  assert.equal(game.gameSettings.scoreLimit, 15);
+  docs.set("sharedGames/g", { createdByUid: "A", gameData: game });
+  const submit = (id, edit) => commitGameEdit("g", { id, edit }, "A");
+  const match = game.matches[0];
+  const original = score(match, "old").edit;
+  assert.equal((await submit("old", original)).status, "rejected");
+  const saved = await submit("first", { ...original, score1: 15, score2: 14 });
+  assert.equal(saved.status, "saved");
+  assert.equal((await submit("stale-setting", settings(21))).status, "rejected");
+  const correction = score(saved.game.matches[0], "correct").edit;
+  assert.equal((await submit("deuce", { ...correction, score1: 16, score2: 14 })).status, "rejected");
+  assert.equal((await submit("valid", { ...correction, score1: 9, score2: 15 })).status, "saved");
+  const result = await submit("location", { kind: "settings", fields: { location: "체육관" } });
+  assert.equal(result.game.gameSettings.scoreLimit, 15);
+  assert.equal(result.game.gameSettings.location, "체육관");
+  const next = score(game.matches[1], "next").edit;
+  assert.equal((await submit("next", next)).status, "rejected");
+  assert.equal((await submit("second", { ...next, score1: 15, score2: 0 })).status, "saved");
+});
+
+test("동일한 승리 점수에서 승수가 같을 때 누적 득실차로 정렬한다", () => {
+  let game = active;
+  const margins = [1, 8, 21];
+  for (const [i, match] of active.matches.entries()) {
+    const item = score(match, "game-" + i);
+    item.edit.score2 = 21 - margins[i];
+    const result = applyGameEdit(game, item, "A");
+    assert(!result.error);
+    game = result.game;
+  }
+  const rank = stats.buildRankingFromMatchesOnly(game.matches);
+  assert.deepEqual(rank.map(p => [p.wins, p.pointDiff]), [[3,30], [1,12], [1,-14], [1,-28]]);
+  assert.equal(stats.isRankingConfirmed(game.members, game.matches), true);
 });
 
 test("15, 16, 17 · 목록 조회 실패 보존, 보기만 나가기, 삭제된 경기 재생성 금지", async () => {

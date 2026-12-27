@@ -15,26 +15,21 @@ export function isFinishedScore(m: Pick<Match, "score1" | "score2">): boolean {
   return isRecordedScore(m) && !isTieScore(m);
 }
 
-/** 한 경기 목표 점수. 21점이면 듀스까지 30점까지 받는다. */
-export function maxEnterableScore(scoreLimit: number): number {
-  const limit = Math.max(1, scoreLimit || 21);
-  if (limit >= 30) return limit;
-  if (limit >= 21) return 30;
-  return limit + 9;
+export function isValidScoreLimit(value: number): boolean {
+  return Number.isInteger(value) && value >= 1 && value <= 99;
 }
 
-/** 저장할 수 없는 점수면 이유를 돌려준다. 저장 가능하면 null. */
+/** 전체 대진에 공통으로 적용되는 승리 점수이자 입력 상한. */
+export function maxEnterableScore(scoreLimit: number): number {
+  return isValidScoreLimit(scoreLimit) ? scoreLimit : 21;
+}
+
 export function matchScoreSaveError(s1: number, s2: number, scoreLimit: number): string | null {
-  if (![s1,s2].every(n => Number.isInteger(n) && n >= 0)) return "0 이상의 정수만 입력해 주세요.";
-  if (s1 === s2) return "동점은 저장하지 않습니다. 이긴 쪽 점수를 더 크게 넣어 주세요.";
-  const limit = Math.max(1, scoreLimit || 21);
-  const cap = maxEnterableScore(limit);
-  if (s1 > cap || s2 > cap) return `${cap}점까지 넣을 수 있습니다.`;
-  const hi = Math.max(s1, s2);
-  const lo = Math.min(s1, s2);
-  if (hi < limit) return `이긴 쪽은 ${limit}점 이상이어야 합니다.`;
-  if (hi > limit && hi - lo > 2) return "듀스에서는 2점 차이가 되면 끝납니다.";
-  if (hi >= limit && hi < cap && hi - lo < 2) return "2점 차이로 끝나야 합니다.";
+  const limit = maxEnterableScore(scoreLimit);
+  if (![s1, s2].every(n => Number.isInteger(n) && n >= 0)) return "0 이상의 정수만 입력해 주세요.";
+  if (s1 > limit || s2 > limit) return `${limit}점까지만 입력할 수 있습니다.`;
+  if (s1 === s2) return "동점은 저장할 수 없습니다.";
+  if (Math.max(s1, s2) !== limit) return `이긴 팀의 점수는 ${limit}점이어야 합니다.`;
   return null;
 }
 

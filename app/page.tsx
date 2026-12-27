@@ -16,7 +16,7 @@ import { onAuthStateChanged } from "firebase/auth";
 import type { FriendPerson, Member, Match } from "./types";
 import { NavIconGameList, NavIconGameMode, NavIconMyInfo } from "./components/nav-icons";
 import { useGameListSync } from "@/app/hooks/useGameListSync";
-import { buildRankingFromMatchesOnly, gameHasRecordedScore, isFinishedScore, isRankingConfirmed, matchPlayersOnRoster, matchScoreSaveError, maxEnterableScore, remainingMatchCount, rosterOutOfSyncWithDraw } from "@/lib/match-stats";
+import { buildRankingFromMatchesOnly, gameHasRecordedScore, isFinishedScore, isRankingConfirmed, isValidScoreLimit, matchPlayersOnRoster, matchScoreSaveError, maxEnterableScore, remainingMatchCount, rosterOutOfSyncWithDraw } from "@/lib/match-stats";
 import { detailStepForGame, formatGameWhen, gameListMeta, gameListTitle, gameStage, pickCurrentActionGameId, sortGameIdsForList } from "@/lib/game-flow";
 import {
   createId,
@@ -762,8 +762,8 @@ function GameView({ gameId }: { gameId: string | null }) {
     setDetailStep("score");
   };
 
-  const scoreLimit = Math.max(1, gameSettings.scoreLimit || 21);
-  const scoreCap = maxEnterableScore(scoreLimit);
+  const scoreLimit = maxEnterableScore(gameSettings.scoreLimit);
+  const hasLegacyScores = matches.some(m => isFinishedScore(m) && Math.max(m.score1 ?? 0, m.score2 ?? 0) !== scoreLimit);
 
   const saveResult = (matchId: string) => {
     const input = scoreInputs[matchId];
@@ -1003,9 +1003,6 @@ function GameView({ gameId }: { gameId: string | null }) {
           </div>
         </div>
       )}
-      {authUid && loadGameList().some(hasPending) && (
-        <div role="status" className="bg-amber-50 text-amber-900 text-center py-1">기기에 저장됨 · 서버 동기화 대기 중</div>
-      )}
       {!isOnline && (
         <div className="bg-amber-500 text-white text-center text-base py-0.5 px-3" role="alert">
           오프라인입니다. 변경 내용은 연결 후 동기화됩니다.
@@ -1020,6 +1017,9 @@ function GameView({ gameId }: { gameId: string | null }) {
             </span>
             배드민턴
           </h1>
+          {authUid && loadGameList().some(hasPending) && (
+            <span role="status" className="shrink-0 rounded-lg bg-amber-50 px-1.5 py-1 text-xs text-amber-900">동기화 대기 중</span>
+          )}
           {(navView === "setting" || navView === "record") && (
             <button
               type="button"
@@ -1529,7 +1529,7 @@ function GameView({ gameId }: { gameId: string | null }) {
                   return parts.length > 0 ? parts.join(" · ") : "날짜 미정";
                 })()}
               </p>
-              <p className="text-base text-slate-700">{members.length}명 · 한 경기 {gameSettings.scoreLimit}점 · 끝</p>
+              <p className="text-base text-slate-700">{members.length}명 · 한 경기 {scoreLimit}점 · 끝</p>
             </div>
             ) : (
             <div className="px-4 py-3 space-y-3">
@@ -1609,23 +1609,26 @@ function GameView({ gameId }: { gameId: string | null }) {
                     type="number"
                     min={1}
                     max={99}
-                    value={gameSettings.scoreLimit}
-                    onChange={(e) => {
-                      if (e.target.value === "") {
-                        changeSettings({ scoreLimit: 21 });
-                        return;
-                      }
-                      const v = parseInt(e.target.value, 10);
-                      const num = Number.isNaN(v) ? 21 : Math.max(1, Math.min(99, v));
-                      changeSettings({ scoreLimit: num });
+                    key={`${effectiveGameId}-${scoreLimit}-${hasSavedScore}`}
+                    defaultValue={scoreLimit}
+                    inputMode="numeric"
+                    onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                    onBlur={e => {
+                      const field = e.currentTarget;
+                      const next = field.valueAsNumber;
+                      field.value = String(scoreLimit);
+                      if (!isValidScoreLimit(next)) return toast("한 경기 점수는 1~99 사이의 정수로 입력하세요.");
+                      if (next !== scoreLimit) changeSettings({ scoreLimit: next });
                     }}
-                    placeholder="21"
-                    disabled={!isGameSummaryEditable}
+                    disabled={!isGameSummaryEditable || hasSavedScore}
                     className="w-28 min-h-12 px-3 py-2 rounded-2xl border border-[#d2d2d7] bg-[#fbfbfd] text-[#1d1d1f] text-lg focus:outline-none focus:ring-2 focus:ring-[#0071e3]/25 focus:border-[#0071e3] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none disabled:opacity-70 disabled:cursor-not-allowed"
                     aria-label="한 경기당 득점 제한 (직접 입력)"
                   />
                   <span className="text-lg text-slate-600">점</span>
                 </div>
+                <span className="block text-sm text-slate-600">
+                  {hasSavedScore ? "첫 점수를 저장해 모든 경기의 승리 점수가 고정됐습니다." : "모든 경기에 적용되며 첫 점수 저장 후에는 바꿀 수 없습니다."}
+                </span>
               </label>
             </div>
             )}
@@ -1880,10 +1883,13 @@ function GameView({ gameId }: { gameId: string | null }) {
                   return (
                     <>
                       <p className="text-base text-slate-700 mt-1 leading-snug">
-                        {members.length}명 · {matches.length}경기{memberCount !== members.length ? " · 교체 전 기록 포함" : ""}
+                        {members.length}명 · {matches.length}경기 · {scoreLimit}점 선취{memberCount !== members.length ? " · 교체 전 기록 포함" : ""}
                       </p>
                       <p className="text-base text-slate-700 leading-snug">
                         끝 {completedCount} · 치는 중 {ongoingCount} · 남음 {waitingCount}
+                      </p>
+                      <p className="mt-1 text-sm text-slate-600">
+                        듀스 없이 이긴 팀은 {scoreLimit}점, 진 팀은 {scoreLimit === 1 ? "0" : `0~${scoreLimit - 1}`}점입니다.
                       </p>
                     </>
                   );
@@ -1928,7 +1934,6 @@ function GameView({ gameId }: { gameId: string | null }) {
                       input1={scoreInputs[m.id]?.s1 ?? (m.score1 != null ? String(m.score1) : "")}
                       input2={scoreInputs[m.id]?.s2 ?? (m.score2 != null ? String(m.score2) : "")}
                       scoreLimit={scoreLimit}
-                      scoreCap={scoreCap}
                       highlightMemberId={highlightMemberId}
                       myUid={myInfo.uid ?? getCurrentUserUid()}
                       myPhotoUrl={myInfo.profileImageUrl}
@@ -1970,7 +1975,10 @@ function GameView({ gameId }: { gameId: string | null }) {
           <div className="rounded-2xl bg-white border border-[#d7e0ec] overflow-hidden card-app">
             <div className="px-3 py-2 border-b border-[#d7e0ec]">
               <h3 className="text-lg font-semibold text-slate-900">경기 결과</h3>
-              <p className="text-base text-slate-600 mt-1">이긴 횟수가 많은 사람이 위에 있습니다. 같으면 점수 차이로 정합니다.</p>
+              <p className="text-base text-slate-600 mt-1">승수가 같으면 누적 득실차가 큰 사람이 앞섭니다.</p>
+              {hasLegacyScores && (
+                <p className="mt-1 text-sm text-amber-800">승리 점수가 {scoreLimit}점과 다른 기존 기록이 있습니다. 점수 탭에서 확인하세요.</p>
+              )}
               {rankingConfirmed ? (
                 <p className="text-base font-semibold text-slate-800 mt-1">순위 확정 · 남은 경기 0</p>
               ) : (

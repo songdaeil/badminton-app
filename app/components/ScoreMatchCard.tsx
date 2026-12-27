@@ -1,6 +1,7 @@
 "use client";
 
 import { Check } from "lucide-react";
+import { matchScoreSaveError } from "@/lib/match-stats";
 import { ProfileAvatar } from "./ProfileAvatar";
 type ScorePlayer = {
   id: string;
@@ -33,7 +34,6 @@ export function ScoreMatchCard({
   input1,
   input2,
   scoreLimit,
-  scoreCap,
   highlightMemberId,
   myUid,
   myPhotoUrl,
@@ -65,7 +65,6 @@ export function ScoreMatchCard({
   input1: string;
   input2: string;
   scoreLimit: number;
-  scoreCap: number;
   highlightMemberId: string | null;
   myUid: string | null;
   myPhotoUrl?: string;
@@ -90,7 +89,10 @@ export function ScoreMatchCard({
         : "bg-slate-300";
   const pointDiff = isDone && score1 != null && score2 != null ? Math.abs(score1 - score2) : null;
   const showEditor = showScoreActions && (!isDone || editing);
-  const cap = scoreCap || scoreLimit;
+  const scoresReady = input1 !== "" && input2 !== "";
+  const scoreError = showEditor && canRecordScores && (scoresReady || Math.max(Number(input1), Number(input2)) > scoreLimit)
+    ? matchScoreSaveError(Number(input1), Number(input2), scoreLimit)
+    : null;
 
   const renderPlayer = (player: ScorePlayer, side: "left" | "right") => {
     const highlighted = player.id === highlightMemberId;
@@ -144,15 +146,12 @@ export function ScoreMatchCard({
               <input
                 type="number"
                 min={0}
-                max={cap}
+                max={scoreLimit}
+                inputMode="numeric"
+                aria-invalid={Boolean(scoreError)}
                 placeholder="0"
                 value={input1}
-                onChange={(e) => {
-                  let value = e.target.value;
-                  const n = parseInt(value, 10);
-                  if (value !== "" && !Number.isNaN(n) && n > cap) value = String(cap);
-                  onChangeScore("s1", value);
-                }}
+                onChange={e => onChangeScore("s1", e.target.value)}
                 disabled={!canRecordScores}
                 className="h-12 w-16 rounded-xl border border-slate-200 bg-white text-center text-xl font-semibold text-slate-800 font-numeric focus:outline-none focus:ring-2 focus:ring-[#0071e3]/25 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none disabled:opacity-60"
                 aria-label="왼쪽 점수"
@@ -161,21 +160,20 @@ export function ScoreMatchCard({
               <input
                 type="number"
                 min={0}
-                max={cap}
+                max={scoreLimit}
+                inputMode="numeric"
+                aria-invalid={Boolean(scoreError)}
                 placeholder="0"
                 value={input2}
-                onChange={(e) => {
-                  let value = e.target.value;
-                  const n = parseInt(value, 10);
-                  if (value !== "" && !Number.isNaN(n) && n > cap) value = String(cap);
-                  onChangeScore("s2", value);
-                }}
+                onChange={e => onChangeScore("s2", e.target.value)}
                 disabled={!canRecordScores}
                 className="h-12 w-16 rounded-xl border border-slate-200 bg-white text-center text-xl font-semibold text-slate-800 font-numeric focus:outline-none focus:ring-2 focus:ring-[#0071e3]/25 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none disabled:opacity-60"
                 aria-label="오른쪽 점수"
               />
             </div>
           ) : null}
+
+          {scoreError && <p role="alert" className="mt-2 text-center text-sm text-red-700">{scoreError}</p>}
 
           {showScoreActions ? (
             <div className="mt-2 grid grid-cols-2 gap-2">
@@ -207,7 +205,7 @@ export function ScoreMatchCard({
                 <button
                   type="button"
                   onClick={onSave}
-                  disabled={!canRecordScores}
+                  disabled={!canRecordScores || Boolean(scoreError)}
                   className="keep-line min-h-11 rounded-xl bg-[#0071e3] text-base font-semibold text-white btn-tap disabled:opacity-50"
                 >
                   저장
