@@ -58,6 +58,7 @@ export interface Match {
   score1: number | null; // 팀1 득점
   score2: number | null; // 팀2 득점
   savedAt?: string | null; // 마지막 저장 시각 ISO (호환용)
+  scoreVersion?: string; // 같은 경기의 동시 수정을 감지하는 저장 식별자
   savedBy?: string | null; // 마지막 저장한 멤버 id
   savedHistory?: SavedRecord[]; // 완료/수정 시점·계정 이력 (오른쪽 여백 표시용)
 }

@@ -48,9 +48,7 @@ export function getRecommendedCourts(players: number): number {
   return canUseParallelCourts(players) ? MAX_COURTS : MIN_COURTS;
 }
 
-export function getMinCourts(_players: number): number {
-  return MIN_COURTS;
-}
+export const getMinCourts: (players: number) => number = () => MIN_COURTS;
 
 export function getMaxCourts(players: number): number {
   return canUseParallelCourts(players) ? MAX_COURTS : MIN_COURTS;

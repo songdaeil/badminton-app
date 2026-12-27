@@ -148,7 +148,7 @@ async function runWidth(browser, width) {
       await shot("07-people");
       steps.push({ 단계: "상세열기", 화면: tDetail.includes("사람") ? "사람" : "상세", 측정: mPeople });
 
-      const people = await clickIfVisible(page, /사람/);
+      await clickIfVisible(page, /사람/);
       const draw = await clickIfVisible(page, /대진/);
       const mDraw = await measure(page);
       await shot("08-draw");

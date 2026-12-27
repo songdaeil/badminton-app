@@ -1,20 +1,29 @@
 import type { FriendPerson, Member, Match } from "@/app/types";
 import { clearTieScores } from "@/lib/match-stats";
 
-const LOCAL_KEY = "badminton_local";
-const LEGACY_LOCAL_KEY = "badminton-local";
+let activeUid: string | null = null;
 
-export function getGameStorageKey(gameId: string | null): string {
-  return gameId ? `game-${gameId}` : LOCAL_KEY;
+export function selectGameAccount(uid: string | null) {
+  activeUid = uid;
 }
 
-function migrateLocalStorageKey(newKey: string, legacyKey: string): void {
-  if (typeof window === "undefined") return;
-  if (localStorage.getItem(newKey) != null) return;
-  const legacy = localStorage.getItem(legacyKey);
-  if (legacy != null) {
-    localStorage.setItem(newKey, legacy);
-    localStorage.removeItem(legacyKey);
+export function gameAccount() {
+  return activeUid;
+}
+
+// 인증 전과 이전 버전의 공용 캐시는 어느 계정에도 합치지 않는다.
+export function accountKey(key: string) {
+  return `badminton:${activeUid ?? "signed-out"}:${key}`;
+}
+
+export function getGameStorageKey(gameId: string | null): string {
+  return accountKey(gameId ? `game-${gameId}` : "draft");
+}
+
+export function clearAccountStorage(uid: string) {
+  const prefix = `badminton:${uid}:`;
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(prefix)) localStorage.removeItem(key);
   }
 }
 
@@ -52,15 +61,13 @@ export interface MyInfo {
 
 export type StartMethod = "court" | "paste" | "signup";
 
-const MYINFO_KEY = "badminton_myinfo";
-const LEGACY_MYINFO_KEY = "badminton-myinfo";
+const MYINFO_KEY = "profile";
 export const DEFAULT_MYINFO: MyInfo = { name: "", gender: "M" };
 
 export function loadMyInfo(): MyInfo {
   if (typeof window === "undefined") return { ...DEFAULT_MYINFO };
-  migrateLocalStorageKey(MYINFO_KEY, LEGACY_MYINFO_KEY);
   try {
-    const raw = localStorage.getItem(MYINFO_KEY);
+    const raw = localStorage.getItem(accountKey(MYINFO_KEY));
     if (raw) {
       const p = JSON.parse(raw) as Record<string, unknown>;
       const name = typeof p.name === "string" ? p.name : "";
@@ -88,7 +95,7 @@ export function saveMyInfo(info: MyInfo): void {
   if (info.uid) payload.uid = info.uid;
   const stored: Record<string, unknown> = { ...payload };
   if (info.friends && info.friends.length > 0) stored.friends = info.friends;
-  localStorage.setItem(MYINFO_KEY, JSON.stringify(stored));
+  localStorage.setItem(accountKey(MYINFO_KEY), JSON.stringify(stored));
 }
 
 function parseFriends(raw: unknown): FriendPerson[] | undefined {
@@ -110,6 +117,8 @@ function parseFriends(raw: unknown): FriendPerson[] | undefined {
 
 export interface GameData {
   members: Member[];
+  /** 서버에서 승인한 최종 변경 순번 */
+  revision?: number;
   matches: Match[];
   /** 사용자 정의 경기 이름 (경기 목록 메인 표기) */
   gameName?: string | null;
@@ -146,6 +155,7 @@ export interface GameData {
 /** 기존 경기 데이터에 덮어쓸 필드만 적용해 새 GameData 생성. createdAt·createdBy·shareId 등은 existing 유지. */
 export function buildGameDataPayload(existing: GameData, overrides: Partial<GameData>): GameData {
   return {
+    revision: existing.revision,
     members: overrides.members ?? existing.members ?? [],
     matches: overrides.matches ?? existing.matches ?? [],
     gameName: overrides.gameName !== undefined ? overrides.gameName : existing.gameName,
@@ -166,14 +176,12 @@ export function buildGameDataPayload(existing: GameData, overrides: Partial<Game
   };
 }
 
-const GAME_LIST_KEY = "badminton_game_list";
-const LEGACY_GAME_LIST_KEY = "badminton-game-list";
+const GAME_LIST_KEY = "games";
 
 export function loadGameList(): string[] {
   if (typeof window === "undefined") return [];
-  migrateLocalStorageKey(GAME_LIST_KEY, LEGACY_GAME_LIST_KEY);
   try {
-    const raw = localStorage.getItem(GAME_LIST_KEY);
+    const raw = localStorage.getItem(accountKey(GAME_LIST_KEY));
     if (raw) {
       const arr = JSON.parse(raw);
       if (Array.isArray(arr) && arr.every((x) => typeof x === "string")) return arr;
@@ -184,7 +192,7 @@ export function loadGameList(): string[] {
 
 export function saveGameList(ids: string[]): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(GAME_LIST_KEY, JSON.stringify(ids));
+  localStorage.setItem(accountKey(GAME_LIST_KEY), JSON.stringify(ids));
 }
 
 export function addGameToList(gameId: string): void {
@@ -206,7 +214,6 @@ export function loadGame(gameId: string | null): GameData {
     return { members: [], matches: [], gameMode: undefined, gameSettings: { ...DEFAULT_GAME_SETTINGS }, myProfileMemberId: undefined };
   }
   const key = getGameStorageKey(gameId);
-  if (key === LOCAL_KEY) migrateLocalStorageKey(LOCAL_KEY, LEGACY_LOCAL_KEY);
   try {
     const raw = localStorage.getItem(key);
     if (raw) {
@@ -214,6 +221,7 @@ export function loadGame(gameId: string | null): GameData {
       if (parsed && Array.isArray(parsed.members) && Array.isArray(parsed.matches)) {
         const settings = parsed.gameSettings;
         return {
+          revision: typeof parsed.revision === "number" ? parsed.revision : 0,
           members: parsed.members,
           matches: clearTieScores(parsed.matches ?? []),
           gameName: typeof parsed.gameName === "string" ? parsed.gameName : undefined,
@@ -242,18 +250,6 @@ export function loadGame(gameId: string | null): GameData {
       }
     }
   } catch {}
-  if (gameId) {
-    return { members: [], matches: [], gameMode: undefined, gameSettings: { ...DEFAULT_GAME_SETTINGS }, myProfileMemberId: undefined };
-  }
-  const legacyMembers = localStorage.getItem("badminton-members");
-  if (legacyMembers) {
-    try {
-      const m = JSON.parse(legacyMembers) as Member[];
-      if (Array.isArray(m) && m.length > 0) {
-        return { members: m, matches: [], gameMode: undefined, gameSettings: { ...DEFAULT_GAME_SETTINGS }, myProfileMemberId: undefined };
-      }
-    } catch {}
-  }
   return { members: [], matches: [], gameMode: undefined, gameSettings: { ...DEFAULT_GAME_SETTINGS }, myProfileMemberId: undefined };
 }
 
@@ -263,6 +259,7 @@ export function saveGame(gameId: string | null, data: GameData): void {
   localStorage.setItem(
     key,
     JSON.stringify({
+      revision: data.revision ?? 0,
       members: data.members,
       matches: clearTieScores(data.matches),
       gameName: data.gameName ?? null,

@@ -169,9 +169,7 @@ async function main() {
     // ---------- 시퀀스 1 ----------
     await gotoApp(pageA);
     await waitForGateOrMain(pageA);
-    const gateA = await visibleText(pageA);
     const hasEmailFields = await pageA.getByLabel("이메일").isVisible().catch(() => false);
-    const hasTitle = gateA.includes("경기 이사");
     await shot(pageA, "01-a-gate");
     if (!hasEmailFields) {
       addFinding("1", "로그인 게이트 표시", "실패", "이메일/비밀번호 입력칸이 없음. Firebase 미초기화 가능.");
@@ -359,7 +357,6 @@ async function main() {
     }
     await shot(pageA, "04-a-matches");
     const afterGen = await visibleText(pageA);
-    const hasMatches = afterGen.includes("경기 현황") && /0?1/.test(afterGen);
     addFinding("4", "대진 생성", afterGen.includes("경기 현황") ? "통과" : "실패", afterGen.includes("경기 현황") ? "경기 현황 섹션 생성." : afterGen.slice(0, 200));
 
     // ---------- 시퀀스 5 ----------
@@ -510,7 +507,6 @@ async function main() {
     await waitSettled(pageB, 1500);
 
     const score1A = pageA.getByLabel("팀1 득점").first();
-    const score2A = pageA.getByLabel("팀2 득점").first();
     const score1B = pageB.getByLabel("팀1 득점").first();
     const score2B = pageB.getByLabel("팀2 득점").first();
 
@@ -658,7 +654,6 @@ async function main() {
     await shot(pageB, "xx-error-b").catch(() => {});
   }
 
-  const order = ["통과", "부분", "실패"];
   const counts = { 통과: 0, 부분: 0, 실패: 0 };
   for (const f of findings) counts[f.result] = (counts[f.result] || 0) + 1;
 

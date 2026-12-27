@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 
 const SESSION_SKIP_KEY = "badminton_pwa_prompt_skipped";
@@ -58,7 +59,6 @@ export function PwaInstallPrompt() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     if ((pathname ?? "").startsWith("/admin") || (pathname ?? "").includes("/kakao/callback")) {
-      setOpen(false);
       return;
     }
     if (isStandalone()) return;
@@ -68,14 +68,16 @@ export function PwaInstallPrompt() {
       return;
     }
 
-    setInApp(isInAppBrowser());
-    setKakao(isKakao());
-    setPageUrl(window.location.href);
-    setIos(isIos());
-    setIosSafari(isIosSafari());
-    setAndroid(isAndroid());
-    setReady(true);
-    setOpen(true);
+    const frame = window.requestAnimationFrame(() => {
+      setInApp(isInAppBrowser());
+      setKakao(isKakao());
+      setPageUrl(window.location.href);
+      setIos(isIos());
+      setIosSafari(isIosSafari());
+      setAndroid(isAndroid());
+      setReady(true);
+      setOpen(true);
+    });
 
     const onPrompt = (event: Event) => {
       event.preventDefault();
@@ -88,6 +90,7 @@ export function PwaInstallPrompt() {
     window.addEventListener("beforeinstallprompt", onPrompt);
     window.addEventListener("appinstalled", onInstalled);
     return () => {
+      window.cancelAnimationFrame(frame);
       window.removeEventListener("beforeinstallprompt", onPrompt);
       window.removeEventListener("appinstalled", onInstalled);
     };
@@ -127,9 +130,9 @@ export function PwaInstallPrompt() {
       area.style.left = "-9999px";
       document.body.appendChild(area);
       area.select();
-      document.execCommand("copy");
+      const copied = document.execCommand("copy");
       document.body.removeChild(area);
-      setCopied(true);
+      setCopied(copied);
     } catch {
       setCopied(false);
     }
@@ -145,7 +148,7 @@ export function PwaInstallPrompt() {
   return (
     <div className="fixed inset-0 z-[80] flex items-end justify-center bg-[#f3f6fb] px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] sm:items-center" role="dialog" aria-modal="true" aria-labelledby="pwa-install-title">
       <div className="flex w-full max-w-sm flex-col items-center text-center">
-        <img src="/icon-192.png" alt="" width={96} height={96} className="block h-24 w-24 rounded-[1.6rem] object-contain shadow-[0_8px_24px_rgba(47,91,160,0.16)]" />
+        <Image unoptimized src="/icon-192.png" alt="" width={96} height={96} className="block h-24 w-24 rounded-[1.6rem] object-contain shadow-[0_8px_24px_rgba(47,91,160,0.16)]" />
         <h1 id="pwa-install-title" className="keep-line mt-5 text-3xl font-bold tracking-tight text-[#1d1d1f]">홈 화면에 넣기</h1>
         <p className="mt-2 text-lg leading-snug text-slate-600">다음에 아이콘만 누르면 바로 들어갑니다.</p>
 

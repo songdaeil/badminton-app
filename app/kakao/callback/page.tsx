@@ -1,46 +1,46 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { finishKakaoLogin } from "@/lib/kakao-auth";
 
 function KakaoCallbackInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [message, setMessage] = useState("카카오 로그인 중...");
+  const code = searchParams.get("code");
+  const error = searchParams.get("error");
+  const state = searchParams.get("state");
+  const [failure, setFailure] = useState("");
+  const attempt = useRef<{ key: string; promise: Promise<void> } | null>(null);
+  const message = error ? (error === "access_denied" ? "카카오 로그인을 취소했습니다." : "카카오 로그인에 실패했습니다.")
+    : !code ? "카카오 인증 코드가 없습니다." : failure || "카카오 로그인 중...";
 
   useEffect(() => {
-    const error = searchParams.get("error");
-    const code = searchParams.get("code");
-    const state = searchParams.get("state");
-    if (error) {
-      setMessage(error === "access_denied" ? "카카오 로그인을 취소했습니다." : "카카오 로그인에 실패했습니다.");
-      return;
-    }
-    if (!code) {
-      setMessage("카카오 인증 코드가 없습니다.");
-      return;
-    }
+    if (error || !code) return;
     let cancelled = false;
-    finishKakaoLogin(code, state, window.location.pathname)
+    const key = JSON.stringify([code, state]);
+    if (attempt.current?.key !== key) {
+      attempt.current = { key, promise: finishKakaoLogin(code, state, window.location.pathname) };
+    }
+    attempt.current.promise
       .then(() => {
         if (!cancelled) router.replace("/");
       })
       .catch((e: unknown) => {
-        if (!cancelled) setMessage(e instanceof Error ? e.message : "카카오 로그인에 실패했습니다.");
+        if (!cancelled) setFailure(e instanceof Error ? e.message : "카카오 로그인에 실패했습니다.");
       });
     return () => {
       cancelled = true;
     };
-  }, [router, searchParams]);
+  }, [router, code, state, error]);
 
   return (
     <div className="min-h-dvh bg-[#f3f6fb] text-[#1d1d1f] flex flex-col items-center justify-center px-4">
       <p className="text-lg font-medium text-center">{message}</p>
       {message !== "카카오 로그인 중..." ? (
-        <a href="/" className="mt-4 text-lg font-medium text-[#0071e3]">
+        <button type="button" onClick={() => router.replace("/")} className="mt-4 text-lg font-medium text-[#0071e3]">
           돌아가기
-        </a>
+        </button>
       ) : null}
     </div>
   );

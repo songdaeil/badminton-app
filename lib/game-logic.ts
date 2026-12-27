@@ -271,11 +271,11 @@ export function buildRoundRobinMatches(members: Member[], targetTotal: number): 
   }));
 }
 
-function matchPlayersKey(match: Match): string {
-  return [...match.team1.players, ...match.team2.players]
-    .map((p) => p.id)
-    .sort()
-    .join(",");
+// 같은 네 명이라도 파트너 조합이 달라지면 서로 다른 경기다.
+function matchKey(match: Match): string {
+  return JSON.stringify([match.team1, match.team2]
+    .map(team => team.players.map(p => p.id).sort())
+    .sort((a,b) => a[0].localeCompare(b[0])));
 }
 
 /** 경기 방식에 따른 경기 생성 단일 진입점. 경기 목록 "경기 생성" 시 이 함수만 사용. */
@@ -291,7 +291,24 @@ export function generateMatchesByGameMode(gameModeId: string, members: Member[])
 export function rebuildDrawKeepingScores(gameModeId: string, members: Member[], matches: Match[]): Match[] {
   const kept = matches.filter(isFinishedScore);
   if (kept.length === 0) return generateMatchesByGameMode(gameModeId, members);
-  const keptKeys = new Set(kept.map(matchPlayersKey));
-  const fresh = generateMatchesByGameMode(gameModeId, members).filter((m) => !keptKeys.has(matchPlayersKey(m)));
-  return [...kept, ...fresh];
+  const current = new Set(members.map(m => m.id));
+  const completed = kept.filter(m => [...m.team1.players, ...m.team2.players].every(p => current.has(p.id)));
+  const used = new Set(completed.map(matchKey));
+  const fresh = generateMatchesByGameMode(gameModeId, members);
+  const remaining = Math.max(0, fresh.length - completed.length);
+  const unplayed = fresh.filter(m => !used.has(matchKey(m)));
+  // 교체 전 경기의 이력은 유지하고, 현재 인원의 출전 횟수를 우선 맞춘다.
+  const counts = new Map(members.map(m => [m.id, 0]));
+  const players = (m: Match) => [...m.team1.players, ...m.team2.players];
+  const count = (m: Match) => players(m).forEach(p => counts.set(p.id, (counts.get(p.id) ?? 0) + 1));
+  completed.forEach(count);
+  const next: Match[] = [];
+  while (unplayed.length && next.length < remaining) {
+    const weight = (m: Match) => players(m).reduce((sum, p) => sum + (counts.get(p.id) ?? 0), 0);
+    const best = unplayed.reduce((a, b) => weight(a) <= weight(b) ? a : b);
+    unplayed.splice(unplayed.indexOf(best), 1);
+    count(best);
+    next.push(best);
+  }
+  return [...kept, ...next];
 }

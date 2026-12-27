@@ -263,7 +263,6 @@ function main() {
   );
 
   // 9. 점수 후 merge가 B를 명단에 붙이지 않음
-  const bLocal = joinSelfToGameData(afterScore, { uid: B, name: "심B참여자" });
   const bTriedAdd = {
     ...afterScore,
     members: [...afterScore.members, person("sneak", "심B참여자", B)],

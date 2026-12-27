@@ -25,12 +25,15 @@ export function maxEnterableScore(scoreLimit: number): number {
 
 /** 저장할 수 없는 점수면 이유를 돌려준다. 저장 가능하면 null. */
 export function matchScoreSaveError(s1: number, s2: number, scoreLimit: number): string | null {
+  if (![s1,s2].every(n => Number.isInteger(n) && n >= 0)) return "0 이상의 정수만 입력해 주세요.";
   if (s1 === s2) return "동점은 저장하지 않습니다. 이긴 쪽 점수를 더 크게 넣어 주세요.";
   const limit = Math.max(1, scoreLimit || 21);
   const cap = maxEnterableScore(limit);
   if (s1 > cap || s2 > cap) return `${cap}점까지 넣을 수 있습니다.`;
   const hi = Math.max(s1, s2);
   const lo = Math.min(s1, s2);
+  if (hi < limit) return `이긴 쪽은 ${limit}점 이상이어야 합니다.`;
+  if (hi > limit && hi - lo > 2) return "듀스에서는 2점 차이가 되면 끝납니다.";
   if (hi >= limit && hi < cap && hi - lo < 2) return "2점 차이로 끝나야 합니다.";
   return null;
 }
@@ -64,20 +67,16 @@ export function gameHasRecordedScore(matches?: Match[] | null): boolean {
   return (matches ?? []).some(isFinishedScore);
 }
 
-/** 명단과 대진 인원이 다르면 true. 추가·삭제 모두 만든이가 대진을 다시 만들어야 함. */
+/** 이미 끝난 경기의 이탈자는 기록에만 남긴다. 남은 대진에는 현 명단만 허용한다. */
 export function rosterOutOfSyncWithDraw(members: Member[], matches: Match[]): boolean {
   if (matches.length === 0) return false;
+  if (members.length < 4) return true;
   const inDraw = new Set<string>();
   for (const match of matches) {
-    for (const p of match.team1.players) if (p?.id) inDraw.add(p.id);
-    for (const p of match.team2.players) if (p?.id) inDraw.add(p.id);
+    if (!isFinishedScore(match) && !matchPlayersOnRoster(match, members)) return true;
+    for (const p of [...match.team1.players, ...match.team2.players]) if (p?.id) inDraw.add(p.id);
   }
-  const inRoster = new Set(members.map((m) => m.id));
-  if (members.some((m) => !inDraw.has(m.id))) return true;
-  for (const id of inDraw) {
-    if (!inRoster.has(id)) return true;
-  }
-  return false;
+  return members.some(m => !inDraw.has(m.id));
 }
 
 /** 대진에 실제로 들어 있는 사람 수. 목록 인원 표시는 명단이 아니라 이 값을 쓴다. */
@@ -98,7 +97,7 @@ export function resolveMyProfileMemberId(
 ): string | null {
   if (uid) {
     const linked = members.find((m) => m.linkedUid === uid);
-    if (linked) return linked.id;
+    return linked?.id ?? null;
   }
   const trimmed = name?.trim();
   if (!trimmed) return null;
